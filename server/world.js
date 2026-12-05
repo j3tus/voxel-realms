@@ -1,5 +1,6 @@
 // One authoritative game world: terrain, edits, players, NPCs, time, weather and the economy.
 import { runExtra } from './commands.js';
+import { encodeServer } from '../shared/binproto.js';
 import { CS, CH, STONE, BLOCK_COUNT, RECIPES, dropOf } from '../shared/blocks.js';
 import { Fluid, isWater } from '../shared/fluid.js';
 import { makeWorldGen } from './gen.js';
@@ -79,13 +80,14 @@ export class GameWorld {
   }
 
   /* ---------- helpers ---------- */
-  send(p, m) { if (p.bot) return; if (p.ws.readyState === 1) { const s = JSON.stringify(m); this.netOut += s.length; p.ws.send(s); } }
+  /** one message to one player (compact binary frame, see shared/binproto.js) */
+  send(p, m) { if (p.bot) return; if (p.ws.readyState === 1) { const s = encodeServer(m); this.netOut += s.length; p.ws.send(s); } }
   /** Broadcast; lossy messages (positions, NPC snapshots) are skipped for clients whose socket buffer is backed up, and hopeless clients are dropped. */
   broadcast(m, except, lossy) {
-    const s = JSON.stringify(m);
+    let out = null; // encoded once, shared by every recipient
     for (const p of this.players.values()) {
       if (p === except || p.bot || p.ws.readyState !== 1) continue; const buf = p.ws.bufferedAmount;
-      if (buf > 16 * 1024 * 1024) { p.ws.terminate(); continue; } if (lossy && buf > 262144) continue; this.netOut += s.length; p.ws.send(s);
+      if (buf > 16 * 1024 * 1024) { p.ws.terminate(); continue; } if (lossy && buf > 262144) continue; out ??= encodeServer(m); this.netOut += out.length; p.ws.send(out);
     }
   }
   system(text) { this.broadcast({ t: 'chat', sys: true, text }); this.hooks.event({ t: 'chat', world: this.meta.id, sys: true, text }); }
@@ -322,7 +324,7 @@ export class GameWorld {
     if (!this.pendingBlocks.length) return; const pb = this.pendingBlocks; this.pendingBlocks = [];
     for (const p of this.players.values()) {
       if (p.ws.readyState !== 1) continue; const list = []; for (const b of pb) if (b[4] !== p.id) list.push([b[0], b[1], b[2], b[3]]);
-      if (list.length) this.netOut += 24 + list.length * 14, p.ws.send(JSON.stringify(list.length === 1 ? { t: 'block', x: list[0][0], y: list[0][1], z: list[0][2], id: list[0][3] } : { t: 'blocks', list }));
+      if (list.length) this.netOut += 24 + list.length * 14, p.ws.send(encodeServer(list.length === 1 ? { t: 'block', x: list[0][0], y: list[0][1], z: list[0][2], id: list[0][3] } : { t: 'blocks', list }));
     }
   }
   /** Binary frame per client: [3][u16 nPlayers]{id,x,y,z,yaw,pitch,st}[u16 nMobs]{id,type,x,y,z,yaw,hp,flags} - only entities near that client. */

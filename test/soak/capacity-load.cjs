@@ -1,5 +1,5 @@
 // Capacity under 38 simulated players. Server:  ADMIN_PASSWORD=testtoken123 MAX_PER_IP=500 WS_RATE=5000 PORT=8121 DATA_DIR=$(mktemp -d) npm start   (WS_RATE: the default limits new sockets to 30/min per IP)
-const WS=require('ws'); const A={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const U='http://127.0.0.1:8121';
+const WS=require('../wsbin.cjs'); const A={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const U='http://127.0.0.1:8121';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)); let fails=0; const ok=(n,c,x='')=>{ console.log(c?'PASS':'FAIL',n,x); if(!c) fails++; };
 const api=async(m,p,b)=>{ const r=await fetch(U+'/api/admin'+p,{method:m,headers:b?A:{Authorization:A.Authorization},body:b?JSON.stringify(b):undefined}); return r.json().catch(()=>({})); };
 const join=(w,n)=>new Promise(res=>{ const ws=new WS('ws://127.0.0.1:8121/ws/'+w); const r={ws,chat:[]}; ws.on('open',()=>ws.send(JSON.stringify({t:'hello',name:n,uid:'u-'+n,skin:{}}))); ws.on('message',d=>{ try{ const m=JSON.parse(d); if(m.t==='chat'&&m.sys) r.chat.push(m.text); }catch{} }); ws.on('error',e=>{ r.err=e.message; }); setTimeout(()=>res(r),120); });

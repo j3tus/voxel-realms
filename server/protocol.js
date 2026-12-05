@@ -20,8 +20,8 @@ export const GameMsg = z.discriminatedUnion('t', [
   z.object({ t: z.literal('shoot'), w: int.min(0).max(7), dx: z.number().finite(), dy: z.number().finite(), dz: z.number().finite(), ads: z.boolean().optional() }),
   z.object({ t: z.literal('reload'), w: int.min(0).max(7) }),
 ]);
-export function parseGame(raw) {
-  let obj; try { obj = JSON.parse(raw); } catch { return null; }
+/** validate an already-decoded message (every game message arrives as a binary frame; see shared/binproto.js) */
+export function parseGameObject(obj) {
   if (!obj || typeof obj !== 'object') return null;
   if (obj.t === 'pos' && Number.isFinite(obj.x) && Number.isFinite(obj.y) && Number.isFinite(obj.z)) return obj; // hot path: cheap check only
   const r = GameMsg.safeParse(obj); return r.success ? r.data : null;

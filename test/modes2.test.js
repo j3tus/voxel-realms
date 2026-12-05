@@ -1,9 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
+import { decodeServer } from '../shared/binproto.js';
 import { GameWorld } from '../server/world.js';
 import { WEAPONS, MAX_HP } from '../shared/weapons.js';
 
 const hooks = { log() {}, event() {}, motd: () => '', save() {} };
-const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); }, close() {}, terminate() {} }; };
+const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); else if (s && s[0] !== 3) { const m = decodeServer(new Uint8Array(s)); if (m) sent.push(m); } }, close() {}, terminate() {} }; };
 function game(mode, n = 2, meta = {}) {
   const w = new GameWorld({ id: 't', name: 't', seed: 7, type: mode === 'royale' ? 'normal' : 'flat', mode, economy: false, mobs: ['zombies', 'raid', 'td'].includes(mode), bots: 0, ...meta }, null, hooks);
   const [sx, , sz] = w.spawn; for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) w.chunk((Math.floor(sx / 16)) + a, (Math.floor(sz / 16)) + b);

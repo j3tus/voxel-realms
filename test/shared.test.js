@@ -4,7 +4,7 @@ import { meshChunk } from '../shared/mesher.js';
 import { CS, CH, B } from '../shared/blocks.js';
 import { MobSim, MOB } from '../shared/mobs.js';
 import { newEconomy, sell, buy, quoteBuy, sellPrice, buyPrice, tickEconomy, genBounties, BASE } from '../shared/economy.js';
-import { parseGame } from '../server/protocol.js';
+import { parseGameObject } from '../server/protocol.js';
 
 describe('worldgen', () => {
   it('is deterministic for a seed and differs between seeds', () => {
@@ -66,10 +66,10 @@ describe('mob simulation', () => {
 });
 
 describe('protocol validation', () => {
-  const p = o => parseGame(JSON.stringify(o));
+  const p = o => parseGameObject(o);
   it('accepts well-formed messages', () => { expect(p({ t: 'block', x: 1, y: 2, z: 3, id: 5 })).toBeTruthy(); expect(p({ t: 'chat', text: 'hi' })).toBeTruthy(); expect(p({ t: 'pos', x: 1, y: 2, z: 3 })).toBeTruthy(); });
   it('rejects malformed, oversized and hostile input', () => {
-    expect(parseGame('not json')).toBeNull(); expect(p({ t: 'block', x: 1.5, y: 2, z: 3, id: 5 })).toBeNull(); expect(p({ t: 'block', x: 1, y: 2, z: 3, id: 999 })).toBeNull();
+    expect(parseGameObject(null)).toBeNull(); expect(p({ t: 'block', x: 1.5, y: 2, z: 3, id: 5 })).toBeNull(); expect(p({ t: 'block', x: 1, y: 2, z: 3, id: 999 })).toBeNull();
     expect(p({ t: 'chat', text: 'x'.repeat(500) })).toBeNull(); expect(p({ t: 'trade', action: 'steal', id: 1, n: 1 })).toBeNull(); expect(p({ t: 'trade', action: 'buy', id: 1, n: 100000 })).toBeNull(); expect(p({ t: 'nope' })).toBeNull();
   });
 });

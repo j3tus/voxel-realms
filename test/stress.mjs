@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
+import WebSocket from './wsbin.cjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : d; };
 const BOTS = +arg('bots', process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 96), SECONDS = +arg('seconds', 40), REMOTE = arg('url', ''), PW = arg('password', 'stress-token-123');

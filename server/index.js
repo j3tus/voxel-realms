@@ -18,7 +18,8 @@ import { GameWorld } from './world.js';
 import { BotDirector, BOT_MODES } from './bots.js';
 import { computeCapacity, readMetrics, roomLoad } from './capacity.js';
 import { planAutoRooms, fitCustomGame, MODE_TITLE, ROOM_MODES } from './rooms.js';
-import { parseGame, HelloMsg } from './protocol.js';
+import { parseGameObject, HelloMsg } from './protocol.js';
+import { decodeClient, encodeServer } from '../shared/binproto.js';
 import { createAuth } from './auth.js';
 import { createBotGuard, MODES as GUARD_MODES } from './botguard.js';
 
@@ -219,31 +220,32 @@ app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.en
   if (!world) { ws.close(4004, 'no such world'); return; }
   if ((perIp.get(ip) || 0) >= MAX_PER_IP) { ws.close(4029, 'too many connections'); return; }
   perIp.set(ip, (perIp.get(ip) || 0) + 1);
-  const ch = guard.challenge(); if (ch) ws.send(JSON.stringify(ch)); // proof-of-work handshake (see botguard.js)
+  const ch = guard.challenge(); if (ch) ws.send(encodeServer(ch)); // proof-of-work handshake (see botguard.js)
   let player = null, bad = 0, tracker = null; const helloTimer = setTimeout(() => ws.close(4001, 'hello timeout'), 8000);
-  ws.on('message', raw => {
+  ws.on('message', (raw, isBinary) => {
     netInBytes += raw.length;
     if (!player) {
-      let h; try { h = HelloMsg.parse(JSON.parse(raw)); } catch { if (++bad > 2) ws.close(4002, 'bad hello'); return; }
+      if (!isBinary) { ws.close(4002, 'binary protocol only'); return; } // the game socket speaks only the binary format (shared/binproto.js)
+      let h; try { h = HelloMsg.parse(decodeClient(raw)); } catch { if (++bad > 2) ws.close(4002, 'bad hello'); return; }
       const gv = guard.verify(ch, h);
-      if (!gv.ok) { log('warn', `bot guard: ${gv.why} from ${ip}${guard.cfg().mode === 'enforce' ? ' - refused' : ' (log mode, allowed)'}`); if (guard.cfg().mode === 'enforce') { ws.send(JSON.stringify({ t: 'kick', reason: 'Automated clients are not allowed here (' + gv.why + ')' })); ws.close(4008, 'bot guard'); return; } }
+      if (!gv.ok) { log('warn', `bot guard: ${gv.why} from ${ip}${guard.cfg().mode === 'enforce' ? ' - refused' : ' (log mode, allowed)'}`); if (guard.cfg().mode === 'enforce') { ws.send(encodeServer({ t: 'kick', reason: 'Automated clients are not allowed here (' + gv.why + ')' })); ws.close(4008, 'bot guard'); return; } }
       const acct = h.token ? auth.verify(h.token) : null;
-      if (config.auth.mode === 'accounts' && !acct) { ws.send(JSON.stringify({ t: 'kick', reason: h.token ? 'Session expired - please log in again' : 'This server requires you to log in' })); ws.close(4003, 'login'); return; }
-      if (!acct && auth.reserved(h.name)) { ws.send(JSON.stringify({ t: 'kick', reason: 'That name belongs to a registered account - log in, or choose another name' })); ws.close(4003, 'reserved'); return; }
+      if (config.auth.mode === 'accounts' && !acct) { ws.send(encodeServer({ t: 'kick', reason: h.token ? 'Session expired - please log in again' : 'This server requires you to log in' })); ws.close(4003, 'login'); return; }
+      if (!acct && auth.reserved(h.name)) { ws.send(encodeServer({ t: 'kick', reason: 'That name belongs to a registered account - log in, or choose another name' })); ws.close(4003, 'reserved'); return; }
       const uid = acct ? acct.uid : (h.uid || '').replace(/[^\w-]/g, '').slice(0, 40); if (acct) h.name = acct.name;
-      if (config.password && !(h.password && crypto.timingSafeEqual(crypto.createHash('sha256').update(h.password).digest(), crypto.createHash('sha256').update(config.password).digest()))) { ws.send(JSON.stringify({ t: 'kick', reason: 'password required' })); ws.close(4003, 'password'); return; }
+      if (config.password && !(h.password && crypto.timingSafeEqual(crypto.createHash('sha256').update(h.password).digest(), crypto.createHash('sha256').update(config.password).digest()))) { ws.send(encodeServer({ t: 'kick', reason: 'password required' })); ws.close(4003, 'password'); return; }
       const nm = (h.name || '').toLowerCase();
-      if (config.bans.ips.includes(ip) || (uid && config.bans.uids.includes(uid)) || config.bans.names.includes(nm)) { ws.send(JSON.stringify({ t: 'kick', reason: 'You are banned from this server' })); ws.close(4003, 'banned'); return; }
+      if (config.bans.ips.includes(ip) || (uid && config.bans.uids.includes(uid)) || config.bans.names.includes(nm)) { ws.send(encodeServer({ t: 'kick', reason: 'You are banned from this server' })); ws.close(4003, 'banned'); return; }
       const isOp = !!uid && config.ops.includes(uid);
-      if (config.maintenance.on && !isOp) { ws.send(JSON.stringify({ t: 'kick', reason: config.maintenance.msg })); ws.close(4003, 'maintenance'); return; }
-      if (config.allowlist.on && !isOp && !config.allowlist.names.includes(nm)) { ws.send(JSON.stringify({ t: 'kick', reason: 'You are not on the allowlist' })); ws.close(4003, 'allowlist'); return; }
-      if (world.players.size >= world.meta.maxPlayers) { ws.send(JSON.stringify({ t: 'kick', reason: 'World is full' })); ws.close(4005, 'full'); return; }
+      if (config.maintenance.on && !isOp) { ws.send(encodeServer({ t: 'kick', reason: config.maintenance.msg })); ws.close(4003, 'maintenance'); return; }
+      if (config.allowlist.on && !isOp && !config.allowlist.names.includes(nm)) { ws.send(encodeServer({ t: 'kick', reason: 'You are not on the allowlist' })); ws.close(4003, 'allowlist'); return; }
+      if (world.players.size >= world.meta.maxPlayers) { ws.send(encodeServer({ t: 'kick', reason: 'World is full' })); ws.close(4005, 'full'); return; }
       clearTimeout(helloTimer);
-      if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(JSON.stringify({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } } // one live session per account
+      if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(encodeServer({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } } // one live session per account
       player = world.join(ws, { ...h, uid }, ip); player.op = config.ops.includes(uid) && !!uid; if (!gv.bypass && !player.op && guard.cfg().mode !== 'off') tracker = guard.tracker(); return;
     }
-    const m = parseGame(raw); if (!m) { if (++bad > 20) ws.close(4002, 'protocol violations'); return; }
-    if (tracker) { const r = tracker.msg(m); if (r) { guard.stats.flagged++; log('warn', `bot guard: ${player.name} (${ip}): ${r.flag}`); if (r.kick && guard.cfg().mode === 'enforce') { guard.stats.kicked++; try { ws.send(JSON.stringify({ t: 'kick', reason: 'Automated behaviour detected (' + r.flag + ')' })); } catch { /* closed */ } ws.close(4008, 'bot guard'); return; } } }
+    const m = isBinary ? parseGameObject(decodeClient(raw)) : null; if (!m) { if (++bad > 20) ws.close(4002, 'protocol violations'); return; }
+    if (tracker) { const r = tracker.msg(m); if (r) { guard.stats.flagged++; log('warn', `bot guard: ${player.name} (${ip}): ${r.flag}`); if (r.kick && guard.cfg().mode === 'enforce') { guard.stats.kicked++; try { ws.send(encodeServer({ t: 'kick', reason: 'Automated behaviour detected (' + r.flag + ')' })); } catch { /* closed */ } ws.close(4008, 'bot guard'); return; } } }
     try { world.handle(player, m); } catch (e) { log('error', 'handler: ' + e.message); }
   });
   ws.on('close', () => { clearTimeout(helloTimer); perIp.set(ip, Math.max(0, (perIp.get(ip) || 1) - 1)); if (player) world.leave(player); });

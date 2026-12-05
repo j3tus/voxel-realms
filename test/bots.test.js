@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { decodeServer } from '../shared/binproto.js';
 import { GameWorld } from '../server/world.js';
 import { WEAPONS, MAX_HP } from '../shared/weapons.js';
 
 const hooks = { log() {}, event() {}, motd: () => '', save() {}, worlds: () => [] };
-const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); }, close() {}, terminate() {} }; };
+const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); else if (s && s[0] !== 3) { const m = decodeServer(new Uint8Array(s)); if (m) sent.push(m); } }, close() {}, terminate() {} }; };
 function world(mode, meta = {}) {
   const w = new GameWorld({ id: 't', name: 't', seed: 11, type: mode === 'royale' ? 'normal' : 'flat', mode, economy: false, mobs: ['zombies', 'raid', 'td'].includes(mode), maxPlayers: 16, ...meta }, null, hooks);
   w.time = .85; // night: zombies burn in daylight, which would make timing-based assertions random

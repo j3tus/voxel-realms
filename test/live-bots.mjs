@@ -8,7 +8,7 @@
 //            --watch live-0   world to print a join hint for
 // Then open the game, Multiplayer -> your server -> pick the world "Live bots 0" (id live-0). Ctrl+C removes the bots and the worlds.
 import crypto from 'node:crypto';
-import WebSocket from 'ws';
+import WebSocket from './wsbin.cjs';
 import { createWorldGen } from '../shared/worldgen.js';
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : d; };

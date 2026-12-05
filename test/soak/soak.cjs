@@ -1,5 +1,5 @@
 // Leak soak: 44 room open/close cycles + 150 connection churns + idle chunk unloading. Server:  ADMIN_PASSWORD=testtoken123 MAX_PER_IP=500 PORT=8114 DATA_DIR=$(mktemp -d) npm start
-const WS=require('ws'); const H={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const U='http://127.0.0.1:8114/api/admin';
+const WS=require('../wsbin.cjs'); const H={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const U='http://127.0.0.1:8114/api/admin';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)); let fails=0; const ok=(n,c,x='')=>{ console.log(c?'PASS':'FAIL',n,x); if(!c) fails++; };
 const api=async(m,p,b)=>{ const r=await fetch(U+p,{method:m,headers:b?H:{Authorization:H.Authorization},body:b?JSON.stringify(b):undefined}); return r.json().catch(()=>({})); };
 const join=(w,n)=>new Promise(res=>{ const ws=new WS('ws://127.0.0.1:8114/ws/'+w); ws.on('open',()=>ws.send(JSON.stringify({t:'hello',name:n,uid:'u-'+n,skin:{}}))); ws.on('message',()=>{}); ws.on('error',()=>{}); setTimeout(()=>res(ws),250); });

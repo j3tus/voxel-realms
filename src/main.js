@@ -1,5 +1,6 @@
 import { CHANGELOG } from './changelog.js';
 import { solvePow } from '../shared/pow.js';
+import { encodeClient, decodeServer } from '../shared/binproto.js';
 import { createAudio } from './audio.js';
 import { createMusicPlayer } from './musicplayer.js';
 import * as THREE from 'three';
@@ -468,7 +469,7 @@ function setBlock(x,y,z,id,fromNet){
   if(y<0||y>=CH) return;
   if(!ws||ws.readyState!==1) offlineFluid.poke(x,y,z);
   const cx=x>>4, cz=z>>4, c=chunks.get(ck(cx,cz));
-  if(ws&&ws.readyState===1&&!fromNet) ws.send(JSON.stringify({t:'block',x,y,z,id}));
+  if(ws&&ws.readyState===1&&!fromNet) sendNet({t:'block',x,y,z,id});
   const idx=(x&15)+16*((z&15)+16*y);
   if(!c){ if(fromNet) (edits[ck(cx,cz)] ??= {})[idx]=id; return; }
   const prevId=c.data[idx]; c.data[idx]=id; c.maxY=Math.max(c.maxY,y+2); if(prevId===28||id===28) scanLamps(c);
@@ -685,16 +686,16 @@ const buyP=id=>mp?(mpPrices[id]?mpPrices[id][1]:0):buyPrice(eco,id);
 const bountiesNow=()=>mp?mpBounties:eco.bounties;
 function doSell(id,n){
   n=Math.min(n,items[id]||0); if(n<1) return;
-  if(mp){ ws&&ws.readyState===1&&ws.send(JSON.stringify({t:'trade',action:'sell',id,n})); return; }
+  if(mp){ ws&&ws.readyState===1&&sendNet({t:'trade',action:'sell',id,n}); return; }
   const total=ecoSell(eco,id,n); items[id]-=n; if(items[id]<=0){ delete items[id]; hotbar=hotbar.map(h=>h===id?0:h); } addCoins(total); renderHotbar(); sfx(700,.1,'triangle',.08); showToast('Sold '+n+' '+NAMES[id]); refreshModal(); saveDirty=true;
 }
 function doBuy(id,n){
-  if(mp){ ws&&ws.readyState===1&&ws.send(JSON.stringify({t:'trade',action:'buy',id,n})); return; }
+  if(mp){ ws&&ws.readyState===1&&sendNet({t:'trade',action:'buy',id,n}); return; }
   const cost=quoteBuy(eco,id,n); if(coins<cost){ showToast('Not enough coins'); sfx(120,.15,'sawtooth',.06); return; }
   ecoBuy(eco,id,n); addCoins(-cost); addItem(id,n); sfx(420,.1,'triangle',.08); showToast('Bought '+n+' '+NAMES[id]); refreshModal();
 }
 function doBounty(b){
-  if(mp){ ws&&ws.readyState===1&&ws.send(JSON.stringify({t:'bounty',uid:b.uid})); return; }
+  if(mp){ ws&&ws.readyState===1&&sendNet({t:'bounty',uid:b.uid}); return; }
   if((items[b.id]||0)<b.qty){ showToast('You need '+b.qty+' '+NAMES[b.id]); return; }
   items[b.id]-=b.qty; if(items[b.id]<=0){ delete items[b.id]; hotbar=hotbar.map(h=>h===b.id?0:h); } b.taken=true; addCoins(b.reward); renderHotbar();
   if(eco.bounties.every(x=>x.taken)) eco.bounties=genBounties(); sfx(880,.15,'triangle',.08); showToast('Bounty complete! +'+b.reward+' coins'); refreshModal(); saveDirty=true;
@@ -869,7 +870,7 @@ function updateMobs(dt){
 function attackMob(m){
   vmPunch(); fx.spark(m.x,m.y+(MOB[m.type].h*.6),m.z,0xff6b6b,10,3); const dmg=survival()?4:20; audio.hit();
   if(!mp&&economyOn()&&m.type!=='villager'){ const mob=sim.mobs.get(m.id); if(mob&&mob.hp-dmg<=0&&MOB_REWARD[m.type]) addCoins(MOB_REWARD[m.type]); }
-  if(mp){ if(ws&&ws.readyState===1) ws.send(JSON.stringify({t:'hit',id:m.id,dmg})); }
+  if(mp){ if(ws&&ws.readyState===1) sendNet({t:'hit',id:m.id,dmg}); }
   else{ const r=sim.hit(m.id,dmg,P.x,P.z); if(r&&r.killed){ targetEnt=null; careerEvent({kind:'kill',of:m.type}); } }
 }
 function interactMob(m){
@@ -1028,7 +1029,7 @@ function addChat(name,text,sys){
 }
 function openChat(){ if(!ws||chatOpen) return; chatOpen=true; chatEl.classList.add('open'); chatIn.style.display='block'; chatIn.value=''; for(const k in keys) keys[k]=false; mouseL=false; chatIn.focus(); }
 function closeChat(send){
-  if(send&&chatIn.value.trim()&&ws&&ws.readyState===1) ws.send(JSON.stringify({t:'chat',text:chatIn.value.trim().slice(0,200)}));
+  if(send&&chatIn.value.trim()&&ws&&ws.readyState===1) sendNet({t:'chat',text:chatIn.value.trim().slice(0,200)});
   chatOpen=false; chatEl.classList.remove('open'); chatIn.style.display='none'; chatIn.blur(); chatIn.value='';
 }
 function renderPlist(){
@@ -1076,15 +1077,17 @@ function authModal(addr,world,password,note){
     b.append(tabs,u,p,msg,go);
   },actions:[{label:'Cancel'}]});
 }
+// The game socket speaks only the binary wire format (shared/binproto.js): hot messages are fixed-layout frames, the rest compact MessagePack.
+function sendNet(o){ if(!ws||ws.readyState!==1) return; ws.send(encodeClient(o)); }
 function connectServer(url,name){
   return new Promise(res=>{
     let done=false, sock; try{ sock=new WebSocket(url); }catch(e){ return res(false); }
     const fin=v=>{ if(done) return; done=true; clearTimeout(to); if(!v){ try{sock.close();}catch(e){} } res(v); };
     const to=setTimeout(()=>fin(false),5000);
-    let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(JSON.stringify({t:'hello',name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow,v:2})); };
+    let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(encodeClient({t:'hello',name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow,v:2})); };
     sock.onopen=()=>{ helloT=setTimeout(()=>sendHello(undefined),1500); }; // servers with bot protection send a challenge first; older/unprotected servers do not
     sock.binaryType='arraybuffer';
-    sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data!=='string'){ handleBinary(ev.data); return; } let m; try{ m=JSON.parse(ev.data); }catch(e){ return; } if(m.t==='challenge'){ sendHello(solvePow(String(m.nonce),Math.min(22,m.bits|0||16))); return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
+    sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data==='string') return; let m; { const u=new Uint8Array(ev.data); if(u[0]===3){ handleBinary(ev.data); return; } m=decodeServer(u); if(!m) return; } if(m.t==='challenge'){ sendHello(solvePow(String(m.nonce),Math.min(22,m.bits|0||16))); return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
     sock.onerror=()=>fin(false);
     sock.onclose=()=>{ if(ws===sock){ ws=null; handleDisconnect(); } fin(false); };
   });
@@ -1170,7 +1173,7 @@ let modalOpen=false;
 const lobbyVis=createLobby({THREE,scene});
 /** Walk into a lobby portal (or /lobby): remember where to go, then reload for a clean slate and auto-join there. */
 function travel(m){ try{ sessionStorage.setItem('voxel_autojoin',JSON.stringify({addr:mpAddr,world:m.world,pw:pendingPassword||''})); }catch(e){} showToast('Entering '+(m.name||m.world)+'...'); intentionalClose=true; saveDirty=true; try{ writeSave(); }catch(e){} setTimeout(()=>location.reload(),250); }
-const arena=createArena({THREE,scene,camera,P,canvas,mode:()=>MODE,myId:()=>myId,send:o=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); },sfx:(...a)=>sfx(...a),other:id=>others.get(id),blockAt:(x,y,z)=>getB(Math.floor(x),Math.floor(y),Math.floor(z)),matKind:id=>matOf(id),
+const arena=createArena({THREE,scene,camera,P,canvas,mode:()=>MODE,myId:()=>myId,send:o=>{ if(ws&&ws.readyState===1) sendNet(o); },sfx:(...a)=>sfx(...a),other:id=>others.get(id),blockAt:(x,y,z)=>getB(Math.floor(x),Math.floor(y),Math.floor(z)),matKind:id=>matOf(id),
     impactFx:(x,y,z,nx,ny,nz,bid,dist)=>{ const k=matOf(bid), col=BLOCK_COLOR[bid]||0x888888, ox=x+nx*.05, oy=y+ny*.05, oz=z+nz*.05; audio.impact(k,dist);
       if(dist>70) return; if(k==='stone'||k==='metal'){ fx.spark(ox,oy,oz,0xffe2a0,k==='metal'?9:6,2.6); fx.dust(ox,oy,oz,3,col); fx.debris(ox,oy,oz,col,3); }
       else if(k==='glass'){ fx.spark(ox,oy,oz,0xdff4ff,8,2.4); fx.debris(ox,oy,oz,0xbfe3ff,6); }
@@ -1210,7 +1213,7 @@ function renderInv(){
       const row=document.createElement('div'); row.className='rec'; row.appendChild(icon(rc.out,30));
       const info=document.createElement('div'); info.className='ing'; info.innerHTML='<b style="opacity:1">'+rc.n+'x '+NAMES[rc.out]+'</b><br>'+Object.entries(rc.inp).map(([id,c])=>c+' '+NAMES[id]).join(', ');
       const b=document.createElement('button'); b.textContent='Craft'; b.disabled=!can;
-      b.onclick=()=>{ if(mp){ ws&&ws.readyState===1&&ws.send(JSON.stringify({t:'craft',r:RECIPES.indexOf(rc)})); sfx(300,.08,'triangle',.06); return; } for(const [id,c] of Object.entries(rc.inp)){ items[id]-=c; if(items[id]<=0){ delete items[id]; hotbar=hotbar.map(h=>h===+id?0:h); } } addItem(rc.out,rc.n); sfx(300,.08,'triangle',.06); renderInv(); };
+      b.onclick=()=>{ if(mp){ ws&&ws.readyState===1&&sendNet({t:'craft',r:RECIPES.indexOf(rc)}); sfx(300,.08,'triangle',.06); return; } for(const [id,c] of Object.entries(rc.inp)){ items[id]-=c; if(items[id]<=0){ delete items[id]; hotbar=hotbar.map(h=>h===+id?0:h); } } addItem(rc.out,rc.n); sfx(300,.08,'triangle',.06); renderInv(); };
       row.append(info,b); cr.append(row); } }
   const bar=document.getElementById('invbar'); bar.innerHTML='';
   hotbar.forEach((id,i)=>{ const s=document.createElement('div'); s.className='slot'+(i===slot?' sel':''); if(id){ s.appendChild(icon(id,44)); if(sv){ const c=document.createElement('em'); c.textContent=items[id]||0; s.appendChild(c); } }
@@ -1391,7 +1394,7 @@ $('b-log').onclick=()=>{ $('logbody').innerHTML=CHANGELOG.map(r=>'<div class="pa
     else if(e.key==='Escape'||e.key==='Backspace'){ e.preventDefault(); showPage('main'); } });
   let tickT=0; const tick=(f,v)=>{ const n=performance.now(); if(n-tickT<45) return; tickT=n; try{ sfx(f,.035,'triangle',v); }catch(e){} };
   menu.addEventListener('pointerover',e=>{ if(e.target.closest&&e.target.closest('button,.chip,.tabs span,.mi,.card2,.wcard')&&!e.pointerType?.startsWith('touch')) tick(560,.018); });
-  menu.addEventListener('pointerdown',e=>{ if(e.target.closest&&e.target.closest('button,.chip,.tabs span,.mi,.card2')) tick(340,.03); }); }$('b-lobby').onclick=()=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify({t:'chat',text:'/lobby'})); };
+  menu.addEventListener('pointerdown',e=>{ if(e.target.closest&&e.target.closest('button,.chip,.tabs span,.mi,.card2')) tick(340,.03); }); }$('b-lobby').onclick=()=>{ if(ws&&ws.readyState===1) sendNet({t:'chat',text:'/lobby'}); };
 $('b-quit').onclick=()=>{ saveDirty=true; writeSave(); location.reload(); };
 $('b-respawn').onclick=()=>{ S.hp=20; S.dead=false; S.air=10; [P.x,P.y,P.z]=findSpawn(); P.vx=P.vy=P.vz=0; S.peak=P.y; $('death').style.display='none'; renderVitals(); resume(); };
 const seedFrom=seedFromText;
@@ -1834,8 +1837,8 @@ function loop(now){
   { const w=document.getElementById('wallet'); if(w){ const on=economyOn()&&started&&!document.body.classList.contains('nohud'); if((w.style.display==='flex')!==on) w.style.display=on?'flex':'none'; } }
   if(!started){ titleT+=dt; }
   updateOthers(dt);
-  if(ws&&ws.readyState===1){ netTick+=dt; if(netTick>2){ netTick=0; ws.send(JSON.stringify({t:'ping',ts:performance.now()})); netEl.textContent=pingMs+' ms - '+(others.size+1)+' online'; setMpStatus(true); } if(plistOn) renderPlist(); }
-  posT+=dt; if(ws&&ws.readyState===1&&P.ready&&posT>.066){ posT=0; ws.send(JSON.stringify({t:'pos',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+P.yaw.toFixed(3),pitch:+P.pitch.toFixed(3),st:moveState()})); }
+  if(ws&&ws.readyState===1){ netTick+=dt; if(netTick>2){ netTick=0; sendNet({t:'ping',ts:performance.now()}); netEl.textContent=pingMs+' ms - '+(others.size+1)+' online'; setMpStatus(true); } if(plistOn) renderPlist(); }
+  posT+=dt; if(ws&&ws.readyState===1&&P.ready&&posT>.066){ posT=0; sendNet({t:'pos',x:+P.x.toFixed(2),y:+P.y.toFixed(2),z:+P.z.toFixed(2),yaw:+P.yaw.toFixed(3),pitch:+P.pitch.toFixed(3),st:moveState()}); }
   updateSky(dt);
   saveT+=dt; if(saveT>4){ saveT=0; writeSave(); }
   perfSample(tf0);
