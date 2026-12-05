@@ -20,6 +20,7 @@ import { computeCapacity, readMetrics, roomLoad } from './capacity.js';
 import { planAutoRooms, fitCustomGame, MODE_TITLE, ROOM_MODES } from './rooms.js';
 import { parseGameObject, HelloMsg } from './protocol.js';
 import { decodeClient, encodeServer } from '../shared/binproto.js';
+import { startWebTransport } from './wt.js';
 import { createAuth } from './auth.js';
 import { createBotGuard, MODES as GUARD_MODES } from './botguard.js';
 
@@ -207,7 +208,8 @@ app.post('/api/auth/logout', { config: { rateLimit: { max: 30, timeWindow: '1 mi
 
 /* ---------------- public API ---------------- */
 const lanAddrs = () => Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address + ':' + PORT);
-const publicInfo = () => ({ name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, auth: { mode: config.auth.mode, registration: !!config.auth.registration }, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].map(w => w.info()), lan: lanAddrs() });
+let wtInfo = null; // set when the optional WebTransport listener is up: { port, hash }
+const publicInfo = () => ({ wt: wtInfo ? { port: wtInfo.port, hash: wtInfo.hash || undefined } : undefined, name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, auth: { mode: config.auth.mode, registration: !!config.auth.registration }, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].map(w => w.info()), lan: lanAddrs() });
 const cors = (reply) => reply.header('Access-Control-Allow-Origin', '*').header('Cache-Control', 'no-store');
 app.get('/api/info', (req, reply) => { cors(reply); return publicInfo(); });
 app.get('/info', (req, reply) => { cors(reply); return publicInfo(); }); // legacy
@@ -215,9 +217,12 @@ app.get('/api/health', () => ({ ok: true }));
 
 /* ---------------- game websocket ---------------- */
 const perIp = new Map();
-app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.env.WS_RATE || 30, timeWindow: '1 minute' } } }, (ws, req) => {
-  const world = worlds.get(safeId(req.params.world)) || (req.params.world === 'main' ? defaultWorld() : null), ip = req.ip;
-  if (!world) { ws.close(4004, 'no such world'); return; }
+app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.env.WS_RATE || 30, timeWindow: '1 minute' } } }, (ws, req) => gameConnection(ws, req.ip, req.params.world));
+/** one game connection, from either transport. `ws` only needs the small ws-like interface (WebTransport sessions are wrapped to provide it). worldName is null for WebTransport: the world arrives in the hello. */
+function gameConnection(ws, ip, worldName) {
+  const find = n => worlds.get(safeId(n)) || (n === 'main' ? defaultWorld() : null);
+  let world = worldName ? find(worldName) : null;
+  if (worldName && !world) { ws.close(4004, 'no such world'); return; }
   if ((perIp.get(ip) || 0) >= MAX_PER_IP) { ws.close(4029, 'too many connections'); return; }
   perIp.set(ip, (perIp.get(ip) || 0) + 1);
   const ch = guard.challenge(); if (ch) ws.send(encodeServer(ch)); // proof-of-work handshake (see botguard.js)
@@ -227,6 +232,7 @@ app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.en
     if (!player) {
       if (!isBinary) { ws.close(4002, 'binary protocol only'); return; } // the game socket speaks only the binary format (shared/binproto.js)
       let h; try { h = HelloMsg.parse(decodeClient(raw)); } catch { if (++bad > 2) ws.close(4002, 'bad hello'); return; }
+      if (!world) { world = find(h.world || 'main'); if (!world) { ws.close(4004, 'no such world'); return; } }
       const gv = guard.verify(ch, h);
       if (!gv.ok) { log('warn', `bot guard: ${gv.why} from ${ip}${guard.cfg().mode === 'enforce' ? ' - refused' : ' (log mode, allowed)'}`); if (guard.cfg().mode === 'enforce') { ws.send(encodeServer({ t: 'kick', reason: 'Automated clients are not allowed here (' + gv.why + ')' })); ws.close(4008, 'bot guard'); return; } }
       const acct = h.token ? auth.verify(h.token) : null;
@@ -251,7 +257,7 @@ app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.en
   ws.on('close', () => { clearTimeout(helloTimer); perIp.set(ip, Math.max(0, (perIp.get(ip) || 1) - 1)); if (player) world.leave(player); });
   ws.on('error', () => ws.terminate());
   ws.isAlive = true; ws.on('pong', d => { ws.isAlive = true; const t = +d.toString(); if (t && player) player.rtt = Date.now() - t; });
-});
+}
 setInterval(() => { for (const w of worlds.values()) for (const p of w.players.values()) { if (p.bot) continue; if (!p.ws.isAlive) { p.ws.missed = (p.ws.missed || 0) + 1; if (p.ws.missed >= 3) { p.ws.terminate(); continue; } } else p.ws.missed = 0; /* tolerate ~30 s of silence: phones on flaky networks stall longer than one 10 s ping */ p.ws.isAlive = false; try { p.ws.ping(String(Date.now())); } catch { /* closed */ } } }, 10000);
 
 /* ---------------- admin API ---------------- */
@@ -481,6 +487,7 @@ process.on('SIGINT', () => shutdown('SIGINT')); process.on('SIGTERM', () => shut
 process.on('unhandledRejection', e => log('error', 'unhandledRejection: ' + (e?.stack || e)));
 
 await app.listen({ port: PORT, host: HOST });
+if (+process.env.VR_WT_PORT) wtInfo = await startWebTransport({ port: +process.env.VR_WT_PORT, host: process.env.VR_WT_HOST || HOST, certFile: process.env.VR_WT_CERT || path.join(DATA_DIR, 'wt-cert.pem'), keyFile: process.env.VR_WT_KEY || path.join(DATA_DIR, 'wt-key.pem'), onConnection: (sock, ip) => gameConnection(sock, ip, null), log });
 let adminSrv = null;
 if (ADMIN_PORT) {
   adminSrv = http.createServer((req, res) => app.routing(req, res));

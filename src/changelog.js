@@ -8,7 +8,7 @@ export const CHANGELOG = [
     'Bots are weaker and more human, find their way around cover with A* pathfinding, and hunt you across the bigger maps',
     'Optional player accounts, optional join password and bot protection with a private developer bypass; worlds now hold up to 500 players',
     'Desktop app: no menu bar, signed auto-updates and a version history; the game quality governor no longer gets stuck low after a background tab, and works without pointer lock',
-    'Audio overhaul: per-material block and footstep sounds, layered gunshots, stereo wildlife, adaptive reverb and a quieter default ambience; faster servers, a much smaller first download and a compact binary network protocol (no more JSON on the game socket, 55-65% less bandwidth)',
+    'Audio overhaul: per-material block and footstep sounds, layered gunshots, stereo wildlife, adaptive reverb and a quieter default ambience; faster servers, a much smaller first download and a compact binary network protocol (no more JSON on the game socket, 55-65% less bandwidth) with optional WebTransport (HTTP/3) support; water is now one smooth continuous surface and there is a new Water Pump block that fills whole basins, and the menu only offers Back to lobby on servers that have a lobby',
   ] },
   { v: '1.0.0', date: '2026-11-01', title: 'Faster worlds, themed arenas, round lobby, apps', items: [
     'Terrain generation now runs in a Rust (WebAssembly) generator, about 6x faster than before and identical block-for-block, in the browser and on the server',

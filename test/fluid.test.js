@@ -48,3 +48,28 @@ describe('fluid', () => {
     expect(JSON.stringify([...t.m])).toBe(snap);
   });
 });
+
+describe('water pump', () => {
+  const mk = (solid) => { const w = new Map(), get = (x, y, z) => w.get(x + ',' + y + ',' + z) ?? (solid(x, y, z) ? 3 : 0), set = (x, y, z, id) => w.set(x + ',' + y + ',' + z, id); return { w, get, set, f: new Fluid(get, set) }; };
+  const count = (w, id = 7) => [...w.values()].filter(v => v === id).length;
+  it('fills a walled basin completely, from the bottom up, and stops at the pump height', () => {
+    // a 9x9 basin (floor y=9, walls around, 4 deep) with the pump hanging inside it at y=13
+    const { w, get, set, f } = mk((x, y, z) => y <= 9 || ((Math.abs(x) === 5 || Math.abs(z) === 5) && y <= 13));
+    set(0, 13, 0, 31); f.poke(0, 13, 0); expect(f.pumps.size).toBe(1);
+    let first = true; for (let i = 0; i < 400; i++) { const n = f.pumpStep(); if (first && n) { first = false; const ys = [...w.entries()].filter(([, v]) => v === 7).map(([k]) => +k.split(',')[1]); expect(Math.max(...ys)).toBeLessThanOrEqual(10 + 1); } f.step(500); if (!n) break; }
+    expect(count(w)).toBe(9 * 9 * 4 - 1); // y=10..13 inside the 9x9 basin (minus the cell the pump itself occupies)
+    for (const [k, v] of w) if (v === 7) expect(+k.split(',')[1]).toBeLessThanOrEqual(13);
+  });
+  it('does not flood upward past its own level, beyond its radius, or through walls', () => {
+    const { w, f, set } = mk((x, y, z) => y <= 9);       // an open plain: only the radius limits it
+    set(0, 10, 0, 31); f.poke(0, 10, 0); for (let i = 0; i < 40; i++) f.pumpStep();
+    for (const [k, v] of w) if (v === 7) { const [x, y, z] = k.split(',').map(Number); expect(y).toBeLessThanOrEqual(10); expect(Math.abs(x)).toBeLessThanOrEqual(16); expect(Math.abs(z)).toBeLessThanOrEqual(16); }
+    expect(count(w)).toBeGreaterThan(500);
+  });
+  it('stops when the pump is broken, and caps how many pumps run', () => {
+    const { w, f, set } = mk((x, y, z) => y <= 9);
+    set(0, 10, 0, 31); f.poke(0, 10, 0); f.pumpStep(); const n1 = count(w); expect(n1).toBeGreaterThan(0);
+    set(0, 10, 0, 0); f.poke(0, 10, 0); expect(f.pumps.size).toBe(0); f.pumpStep(); expect(count(w)).toBe(n1);
+    for (let i = 0; i < 12; i++) { set(40 + i * 40, 10, 0, 31); f.poke(40 + i * 40, 10, 0); } expect(f.pumps.size).toBe(12); const before = count(w); f.pumpStep(10, 16, 14, 8); expect(count(w) - before).toBeLessThanOrEqual(80); // only 8 of 12 pumps ran
+  });
+});

@@ -79,6 +79,14 @@ export function meshChunk(nbrs, maxY) {
   };
 
   const O = mkGroup(), T = mkGroup(), W = mkGroup(), inset = .012, q3 = [0, 0, 0];
+  /** Height of a water-surface corner: the weighted average of the water columns that share it (source blocks weigh 10x so lakes stay flat, flowing levels slope into them), full height if water sits above any of them. Adjacent blocks therefore agree on shared corners: one continuous surface, no steps or gaps. */
+  const wcorner = (cx, y, cz, selfId) => {
+    let sum = 0, n = 0;
+    for (const ox of [-1, 0]) for (const oz of [-1, 0]) { const bx = cx + ox, bz = cz + oz, nid = get(bx, y, bz);
+      if (isWater(nid)) { if (isWater(get(bx, y + 1, bz))) return 1; const lv = waterLevel(nid), w = lv === 8 ? 10 : 1; sum += .88 * lv / 8 * w; n += w; }
+      else if (!OPAQUE[nid]) n += 1; }
+    return n ? sum / n : .88 * waterLevel(selfId) / 8;
+  };
   for (let y = 0; y < maxY; y++) for (let lz = 0; lz < CS; lz++) for (let lx = 0; lx < CS; lx++) {
     const id = self[lx + 16 * (lz + 16 * y)]; if (!id) continue;
     const wat = isWater(id), g = wat ? W : id === GLASS ? T : O, plain = g !== O;
@@ -88,7 +96,7 @@ export function meshChunk(nbrs, maxY) {
       let a0 = 0, a1 = 0, a2 = 0, a3 = 0;
       for (let k = 0; k < 4; k++) {
         const c = f.c[k]; let py = y + c[1];
-        if (wat && c[1] === 1 && !isWater(get(lx, y + 1, lz))) py = y + .88 * waterLevel(id) / 8;
+        if (wat && c[1] === 1 && !isWater(get(lx, y + 1, lz))) py = y + wcorner(lx + c[0], y, lz + c[2], id); // smooth surface: shared corners get one height
         g.pos.p(lx + c[0]); g.pos.p(py); g.pos.p(lz + c[2]); g.nrm.p(f.d[0]); g.nrm.p(f.d[1]); g.nrm.p(f.d[2]);
         g.uv.p((tx + inset + c[3] * (1 - 2 * inset)) / ATL); g.uv.p(vb + (inset + c[4] * (1 - 2 * inset)) / ATL);
         let lv = 1, bl = 0;

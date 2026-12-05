@@ -29,6 +29,7 @@ export class GameWorld {
     const world = { getB: (x, y, z) => this.getB(x, y, z), hasChunk: (cx, cz) => this.chunks.has(cx + ',' + cz) };
     this.sim = new MobSim(world, { enabled: this.meta.mobs, hostile: this.meta.hostile });
     this.fluid = new Fluid((x, y, z) => this.getB(x, y, z), (x, y, z, id) => this.setBlock(x, y, z, id));
+    for (const [k, m] of this.ce) { const [cx, cz] = k.split(',').map(Number); for (const [idx, id] of m) if (id === 31) { const x = cx * 16 + (idx & 15), z = cz * 16 + ((idx >> 4) & 15), y = idx >> 8; this.fluid.pumps.set(x + ',' + y + ',' + z, { x, y, z, idle: 0 }); } } // pumps placed in an earlier session start working again
     this.spawn = this.wg.findSpawn();
     this._lastMobSend = 0; this._lastTimeSend = 0; this._lastPriceSend = 0;
     if (!this.eco.bounties?.length) this.eco.bounties = genBounties();
@@ -115,7 +116,7 @@ export class GameWorld {
     if (hello.bot) p.bot = true;
     this.players.set(p.id, p); this.wallet(p).name = name;
     this.send(p, {
-      t: 'init', id: p.id, seed: this.meta.seed, gen: { type: this.meta.type, mode: this.meta.mode }, name: this.meta.name, motd: this.hooks.motd(), spawn: this.spawn,
+      t: 'init', lobby: !!this.hooks.worlds?.().some(x => x.mode === 'lobby'), id: p.id, seed: this.meta.seed, gen: { type: this.meta.type, mode: this.meta.mode }, name: this.meta.name, motd: this.hooks.motd(), spawn: this.spawn,
       time: { t: this.time, len: this.meta.dayLength }, weather: this.weather.type, economy: this.meta.economy,
       edits: [], editCount: this.editCount,
       players: [...this.players.values()].filter(q => q !== p).map(q => ({ id: q.id, name: q.name, skin: q.skin, x: q.x, y: q.y, z: q.z })),
@@ -315,6 +316,7 @@ export class GameWorld {
       if (this.ticks % 600 === 0 && this.meta.economy) this.broadcast({ t: 'prices', list: snapshotPrices(this.eco), bounties: this.eco.bounties });
     }
     if (this.ticks % 4 === 0 && this.fluid.active.size) this.fluid.step(200); // 5 Hz water flow
+    if (this.ticks % 10 === 0 && this.fluid.pumps.size) this.fluid.pumpStep(); // 2 Hz: Water Pumps fill their area
     this.flushBlocks();
     const ms = performance.now() - t0; this.tickMs = this.tickMs * .95 + ms * .05;
   }

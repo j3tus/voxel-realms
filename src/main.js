@@ -1,6 +1,7 @@
 import { CHANGELOG } from './changelog.js';
 import { solvePow } from '../shared/pow.js';
 import { encodeClient, decodeServer } from '../shared/binproto.js';
+import { WtSock } from './wtsock.js';
 import { createAudio } from './audio.js';
 import { createMusicPlayer } from './musicplayer.js';
 import * as THREE from 'three';
@@ -180,7 +181,7 @@ function patchWater(mat){
   mat.onBeforeCompile=sh=>{
     base(sh); sh.uniforms.uTime=waterU.uTime;
     sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nuniform float uTime;')
-      .replace('#include <begin_vertex>','#include <begin_vertex>\n{ vec3 wp=(modelMatrix*vec4(position,1.)).xyz; float top=step(.5,objectNormal.y); transformed.y+=top*(sin(wp.x*1.7+uTime*1.6)+sin(wp.z*2.1+uTime*1.3)+sin((wp.x+wp.z)*.9+uTime*.8))*.03-top*.07; }');
+      .replace('#include <begin_vertex>','#include <begin_vertex>\n{ vec3 wp=(modelMatrix*vec4(position,1.)).xyz; float top=step(.04,fract(position.y+.0001)); transformed.y+=top*(sin(wp.x*1.7+uTime*1.6)+sin(wp.z*2.1+uTime*1.3)+sin((wp.x+wp.z)*.9+uTime*.8))*.03-top*.07; }');
     sh.fragmentShader=sh.fragmentShader
       .replace('#include <opaque_fragment>','{ float fres=pow(1.-clamp(abs(dot(normalize(vNormal),normalize(vViewPosition))),0.,1.),3.); outgoingLight+=vec3(.22,.38,.5)*fres*(.35+.65*vSky); }\n#include <opaque_fragment>');
   };
@@ -462,9 +463,11 @@ function neighborData(cx,cz,copy){
 function remeshNow(c){ c.ver++; meshReq.delete(ck(c.cx,c.cz)); applyMesh(c,meshData(neighborData(c.cx,c.cz,false),c.maxY)); c.meshed=true; c.top=null; }
 let shadowDirty=true;
 const offlineFluid=new Fluid((x,y,z)=>getB(x,y,z),(x,y,z,id)=>setBlock(x,y,z,id)); let fluidAcc=0;
+for(const [k,m] of Object.entries(edits)){ const [cx,cz]=k.split(',').map(Number); for(const [idx,id] of Object.entries(m)) if(id===31){ const i=+idx, x=cx*16+(i&15), z=cz*16+((i>>4)&15), y=i>>8; offlineFluid.pumps.set(x+','+y+','+z,{x,y,z,idle:0}); } } // pumps from the saved world
 let deferMesh=false; const remeshQ=new Set(); // remeshes for network/fluid changes are queued and time-budgeted so a flowing lake can't stall a frame
 function processRemesh(){ if(!remeshQ.size) return; const t0=performance.now(); for(const c of remeshQ){ remeshQ.delete(c); if(c.meshed&&chunks.get(ck(c.cx,c.cz))===c) remeshNow(c); if(performance.now()-t0>4) break; } }
-function stepFluid(dt){ if(ws&&ws.readyState===1) return; fluidAcc+=dt; if(fluidAcc>=.2){ fluidAcc=0; if(offlineFluid.active.size){ deferMesh=true; try{ offlineFluid.step(120); }finally{ deferMesh=false; } } } }
+let pumpAcc=0;
+function stepFluid(dt){ if(ws&&ws.readyState===1) return; pumpAcc+=dt; if(pumpAcc>=.5){ pumpAcc=0; if(offlineFluid.pumps.size){ deferMesh=true; try{ offlineFluid.pumpStep(); }finally{ deferMesh=false; } } } fluidAcc+=dt; if(fluidAcc>=.2){ fluidAcc=0; if(offlineFluid.active.size){ deferMesh=true; try{ offlineFluid.step(120); }finally{ deferMesh=false; } } } }
 function setBlock(x,y,z,id,fromNet){
   if(y<0||y>=CH) return;
   if(!ws||ws.readyState!==1) offlineFluid.poke(x,y,z);
@@ -967,14 +970,14 @@ function animatePig(g,speed,dt,t){
 }
 
 /* ============================ multiplayer ============================ */
-let ws=null, myId=null, mp=false, mpAddr=null, mpWorld=null, mpMotd=''; const others=new Map();
+let hasLobby=false, ws=null, myId=null, mp=false, mpAddr=null, mpWorld=null, mpMotd=''; const others=new Map();
 let netMobTargets=[]; const timeSync={t:0,len:420,at:0};
 function addOther(p){ if(p.id===myId||others.has(p.id)) return; const mesh=makeAvatar(p.name||'Player',p.id,p.skin); scene.add(mesh); mesh.position.set(p.x||0,p.y||0,p.z||0); others.set(p.id,{seen:performance.now(),name:p.name||'Player',mesh,x:p.x||0,y:p.y||0,z:p.z||0,yaw:0,pitch:0}); }
 function removeOther(id){ const o=others.get(id); if(o){ scene.remove(o.mesh); disposeObj(o.mesh); others.delete(id); } }
 function handleNet(m){
   switch(m.t){
     case 'init': {
-      mp=true; myId=m.id; mpMotd=m.motd||''; mpEconomy=!!m.economy; kickReason='';
+      mp=true; hasLobby=!!m.lobby; myId=m.id; mpMotd=m.motd||''; mpEconomy=!!m.economy; kickReason='';
       const byChunk={}; for(const [x,y,z,id] of m.edits) (byChunk[ck(x>>4,z>>4)] ??= {})[(x&15)+16*((z&15)+16*y)]=id;
       clearMobViews(); lobbyVis.clear(); for(const id of [...others.keys()]) removeOther(id);
       resetWorld(m.seed,m.gen||{type:'normal'},byChunk);
@@ -1079,17 +1082,29 @@ function authModal(addr,world,password,note){
 }
 // The game socket speaks only the binary wire format (shared/binproto.js): hot messages are fixed-layout frames, the rest compact MessagePack.
 function sendNet(o){ if(!ws||ws.readyState!==1) return; ws.send(encodeClient(o)); }
-function connectServer(url,name){
+/** WebTransport (HTTP/3) when the server advertises it and this browser supports it, WebSocket otherwise (or when WebTransport fails to connect) */
+const netInfo=new Map();
+async function openTransport(url){
+  if(WtSock.supported){ try{
+    const base=url.replace(/^ws/,'http').replace(/\/ws\/[^/]*$/,''); let info=netInfo.get(base);
+    if(info===undefined){ info=await fetch(base+'/api/info',{cache:'no-store'}).then(r=>r.json()).catch(()=>null); netInfo.set(base,info); }
+    if(info&&info.wt&&!netInfo.get(base+'#wtfail')){ try{ return await WtSock.open('https://'+new URL(url).hostname+':'+info.wt.port+'/wt',info.wt.hash); }catch(e){ netInfo.set(base+'#wtfail',true); } }
+  }catch(e){ /* fall through to WebSocket */ } }
+  try{ return new WebSocket(url); }catch(e){ return null; }
+}
+async function connectServer(url,name){
+  const sock0=await openTransport(url); if(!sock0) return false;
   return new Promise(res=>{
-    let done=false, sock; try{ sock=new WebSocket(url); }catch(e){ return res(false); }
+    let done=false; const sock=sock0, wname=decodeURIComponent(url.split('/ws/').pop()||'main');
     const fin=v=>{ if(done) return; done=true; clearTimeout(to); if(!v){ try{sock.close();}catch(e){} } res(v); };
     const to=setTimeout(()=>fin(false),5000);
-    let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(encodeClient({t:'hello',name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow,v:2})); };
+    let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(encodeClient({t:'hello',world:wname,name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow,v:2})); };
     sock.onopen=()=>{ helloT=setTimeout(()=>sendHello(undefined),1500); }; // servers with bot protection send a challenge first; older/unprotected servers do not
     sock.binaryType='arraybuffer';
     sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data==='string') return; let m; { const u=new Uint8Array(ev.data); if(u[0]===3){ handleBinary(ev.data); return; } m=decodeServer(u); if(!m) return; } if(m.t==='challenge'){ sendHello(solvePow(String(m.nonce),Math.min(22,m.bits|0||16))); return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
     sock.onerror=()=>fin(false);
     sock.onclose=()=>{ if(ws===sock){ ws=null; handleDisconnect(); } fin(false); };
+    if(sock.isWt&&sock.readyState===1) sock.onopen(); // a WebTransport session is already open when we get it
   });
 }
 let reconnecting=false;
@@ -1270,7 +1285,7 @@ function styleMenu(){ const rail=!started&&curPage==='main'; menu.classList.togg
 function closeMenu(){ menu.style.display='none'; stopBrowser(); }
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showPage(b.dataset.go));
 function refreshMain(){
-  $('b-play').querySelector('span').textContent=started?'Resume':'Singleplayer'; $('b-mp').style.display=started?'none':''; $('b-quit').style.display=started?'':'none'; $('b-lobby').style.display=(started&&ws&&MODE!=='lobby')?'':'none';
+  $('b-play').querySelector('span').textContent=started?'Resume':'Singleplayer'; $('b-mp').style.display=started?'none':''; $('b-quit').style.display=started?'':'none'; $('b-lobby').style.display=(started&&ws&&hasLobby&&MODE!=='lobby')?'':'none'; // no lobby on this server: no choice to offer
   $('b-quit').querySelector('span').textContent=ws?'Disconnect & quit':'Save & quit to title';
   $('tagline').textContent=ws?'Playing online':started?'Game paused':'An infinite procedurally generated block world';
 }

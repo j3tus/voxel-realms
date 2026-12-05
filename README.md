@@ -23,7 +23,7 @@ client  (Vite + three.js)              server (Fastify + ws)               share
 
 | | |
 |---|---|
-| **Sandbox** | Infinite terrain, caves, ores, oceans, weather and storms, day/night, glowstone lighting, creative and survival modes, crafting, a villager economy with live supply-and-demand prices and bounties. |
+| **Sandbox** | Infinite terrain, caves, ores, oceans, weather and storms, day/night, glowstone lighting, creative and survival modes, crafting, flowing water with a **Water Pump** block that floods whole basins, a villager economy with live supply-and-demand prices and bounties. |
 | **FPS arenas** | 13 game modes on **floating sky islands** (see [Game modes](#game-modes)). Authoritative server combat: 100 HP, head / chest / arm / leg hit zones, range falloff, recoil and spread, aim down sights, per-weapon models and sounds, blood, bullet impacts and holes, kill-cams and corpses. |
 | **Bots** | Server-side AI players that fill empty games, plan routes around cover with A* pathfinding, hunt enemies, and play every objective mode. Three skill levels. |
 | **Multiplayer** | Authoritative server (20 Hz tick, interest-managed binary state frames), up to **500 players per world** (configurable), friends parties, lobby portals, in-game chat and operator commands. |
@@ -99,6 +99,9 @@ Games run as **rooms**: each is its own world, a floating island in an empty sky
 Open **Multiplayer**, join a server, and use the lobby portals, or type `/create tdm 6 normal` (mode, bots, skill) to make a private game.
 Operators get `/time`, `/weather`, `/tp`, `/spawn`, `/heal` and more (`/help`).
 
+### Water and the Water Pump
+Water flows, fills and drains like the real thing, and the surface is one continuous sheet that slopes between flow levels. The **Water Pump** (Machines tab in creative; in survival craft it from 4 iron ore + 2 glass) fills a whole area for you: place it and every second or so it turns up to 48 reachable air cells into water sources, **lowest first**, so a basin fills from the bottom up. It only fills at or below its own height (within 16 blocks sideways and 14 down), only through connected air and water (walls and floors hold it in), and stops the moment you break it. Up to 8 pumps run per world, and it works in multiplayer and singleplayer, and keeps working after a save and reload.
+
 ### Combat
 Health is **100**. Where you hit matters, and damage falls off with range.
 
@@ -127,6 +130,7 @@ Environment variables (a `.env` file works with Docker):
 | `AUTH_MODE`, `AUTH_REGISTRATION` | `open`, on | [accounts](#accounts-passwords-and-bot-protection) |
 | `VR_BOT_PROTECTION`, `VR_BOT_BYPASS_SECRET` | `enforce`, random | [bot protection](#accounts-passwords-and-bot-protection) |
 | `VR_CHUNK_WORKERS`, `VR_WASM` | `1`, on | terrain generation threads; `VR_WASM=0` forces the JS generator |
+| `VR_WT_PORT`, `VR_WT_CERT`, `VR_WT_KEY`, `VR_WT_HOST` | off | optional [WebTransport](#webtransport-optional-http3) listener (UDP port, certificate and key files, bind address) |
 | `LOG_LEVEL` | `info` | |
 
 Data is saved every 30 s, backed up every 30 min (last 10 kept) and saved on shutdown. Many worlds run in one process; create, back up, restore and delete them live from the admin panel.
@@ -147,6 +151,17 @@ Three independent, optional layers. A public server can use none of them.
 **Writing your own bot or tool?** The game socket is binary-only; `test/wsbin.cjs` is a drop-in `WebSocket` that lets a script keep writing plain objects while sending real binary frames (see `test/live-bots.mjs`). **Developer bypass.** Your own bots and load-test tools can skip bot protection by proving they know the server's private bypass secret: send `hello.bypass = HMAC-SHA256(secret, "vr-bypass:" + challenge.nonce)` (hex), where `challenge` is the `{t:'challenge'}` message the server sends first. The secret is random per server, printed once on first start, stored in `data/config.json` (mode 600) or set with `VR_BOT_BYPASS_SECRET`, and readable by the admin at `GET /api/admin/botguard/secret`; rotate it with `POST /api/admin/botguard/rotate`. It is deliberately **not** in the source code (a backdoor in a public repository is public), and because it is an HMAC of the challenge nonce the secret never crosses the wire and a captured hello cannot be replayed.
 
 Other protections: strict CSP and security headers, zod validation of every message, 64 KB frame cap, flood guard, per-IP connection cap, hello timeout, heartbeat, teleport guard, block-reach checks, edit-rate limit, name and chat sanitising, ban list (IP / name / device id), constant-time admin token compare with lockout, world ids whitelisted and file writes confined to `DATA_DIR`. Known limit: movement is sanity-checked, not simulated, server-side.
+
+## WebTransport (optional, HTTP/3)
+
+WebSocket (TCP) is the default and works everywhere. On a server you control directly (a VPS with a domain, or a LAN box) you can also enable **WebTransport**: the same binary protocol over QUIC, where the reliable messages ride one stream and the latency-sensitive traffic (your position updates upstream, entity-state frames downstream) goes as **datagrams**. A lost datagram is just replaced by the next one, so a lossy connection never stalls the game behind a retransmit (the head-of-line blocking TCP suffers). Browsers use it automatically when the server advertises it and fall back to WebSocket if it cannot connect.
+
+```bash
+npm install                      # the native server packages are optional dependencies
+npm run wt:cert                  # LAN / dev: a 13-day ECDSA certificate in data/ (needs openssl); the browser pins its hash
+VR_WT_PORT=4433 npm start        # and open udp/4433 in your firewall (Docker: add "4433:4433/udp" to the ports)
+```
+For a public server use a real certificate instead (e.g. Let's Encrypt): `VR_WT_CERT=/path/fullchain.pem VR_WT_KEY=/path/privkey.pem`. Requirements: UDP must reach the server (Cloudflare quick tunnels and Tailscale Funnel only carry TCP, so they stay on WebSocket), and the page must be served over HTTPS (or localhost). Check `/api/info`: it contains a `wt` entry when the listener is up.
 
 ## Desktop and Android apps
 
