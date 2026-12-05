@@ -16,7 +16,7 @@ export class WtSock {
   }
   constructor(wt, stream) {
     this.wt = wt; this.isWt = true; this.readyState = 1; this.binaryType = 'arraybuffer'; this.onopen = this.onmessage = this.onclose = this.onerror = null;
-    this.writer = stream.writable.getWriter(); this.dgw = null; try { this.dgw = (wt.datagrams.createWritable ? wt.datagrams.createWritable() : wt.datagrams.writable).getWriter(); } catch { /* no datagrams: everything uses the stream */ }
+    this.writer = stream.writable.getWriter(); this.writer.write(new Uint8Array(4)).catch(() => {}); /* empty frame: a QUIC stream is only visible to the server once something is written, and the server speaks first (its bot-protection challenge) */ this.dgw = null; try { this.dgw = (wt.datagrams.createWritable ? wt.datagrams.createWritable() : wt.datagrams.writable).getWriter(); } catch { /* no datagrams: everything uses the stream */ }
     this.maxDg = Math.max(200, (wt.datagrams.maxDatagramSize || 1200) - 16);
     (async () => { const rd = stream.readable.getReader(); let buf = new Uint8Array(0);
       try { for (;;) { const { done, value } = await rd.read(); if (done) break; buf = concat(buf, value);

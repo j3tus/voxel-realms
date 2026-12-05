@@ -162,7 +162,9 @@ npm install                      # the native server packages are optional depen
 npm run wt:cert                  # LAN / dev: a 13-day ECDSA certificate in data/ (needs openssl); the browser pins its hash
 VR_WT_PORT=4433 npm start        # and open udp/4433 in your firewall (Docker: add "4433:4433/udp" to the ports)
 ```
-For a public server use a real certificate instead (e.g. Let's Encrypt): `VR_WT_CERT=/path/fullchain.pem VR_WT_KEY=/path/privkey.pem`. Requirements: UDP must reach the server (Cloudflare quick tunnels and Tailscale Funnel only carry TCP, so they stay on WebSocket), and the page must be served over HTTPS (or localhost). Check `/api/info`: it contains a `wt` entry when the listener is up.
+For a public server use a real certificate instead (e.g. Let's Encrypt): `VR_WT_CERT=/path/fullchain.pem VR_WT_KEY=/path/privkey.pem`. Requirements: UDP must reach the server (Cloudflare quick tunnels and Tailscale Funnel only carry TCP, so they stay on WebSocket), and the page must be served over HTTPS (or localhost). Check `/api/info`: it contains a `wt` entry when the listener is up, the admin Players list shows each player's transport, and the in-game debug overlay (`F3`) shows `WebTransport` or `WebSocket`.
+
+**Docker:** the default Alpine image is WebSocket-only (the native QUIC library ships for glibc). For WebTransport use the Debian-based override: `node scripts/wt-cert.mjs <host>` then `docker compose -f docker-compose.yml -f docker-compose.wt.yml up -d --build`, and open `udp/4433`.
 
 ## Desktop and Android apps
 

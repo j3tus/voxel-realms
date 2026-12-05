@@ -107,6 +107,7 @@ function deviceTier(){
 const TIER_CFG=[{rd:4,shadows:0,scale:.7,bump:0,clouds:false,fog:.8,ao:false,bloom:false,cine:false},{rd:5,shadows:1,scale:.85,bump:0,clouds:false,fog:.9,ao:false,bloom:false,cine:false},{rd:7,shadows:2,scale:1,bump:1,clouds:true,fog:1,ao:false,bloom:false,cine:false},{rd:9,shadows:3,scale:1,bump:1.2,clouds:true,fog:1,ao:true,bloom:true,cine:false}];
 const TIER=deviceTier(); window.__tier=TIER; window.__gpu=GPU;
 if(FIRST_RUN){ Object.assign(cfg,TIER_CFG[TIER]); }
+if(!FIRST_RUN&&TIER===0&&cfg.adaptive!==false){ for(const [k,v] of Object.entries(TIER_CFG[0])){ if(typeof v==='number'&&cfg[k]>v) cfg[k]=v; else if(v===false&&cfg[k]===true) cfg[k]=false; } } // software renderer: never start above the low preset, whatever an earlier session saved
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1;
 renderer.shadowMap.enabled = true;
@@ -1726,9 +1727,12 @@ let lastRestore=null, drsQuietUntil=0;
 // A page the browser throttles (hidden tab, unfocused or occluded pane, embedded browser in the background) delivers a few frames per second. That says nothing
 // about the GPU, so it must never lower quality (and must never be saved as 'this device is slow').
 const drsQuiet=()=>{ drsQuietUntil=performance.now()+5000; drsEma=20; drsSlow=drsFast=drsCalm=0; };
-addEventListener('blur',drsQuiet); addEventListener('focus',drsQuiet); document.addEventListener('visibilitychange',drsQuiet);
+// Pause only when the page really is idle in the background: blurred AND no input for a while. (Embedded browsers are never 'focused', so focus alone must not stop the governor.)
+let drsBlurred=false, drsInput=performance.now();
+addEventListener('blur',()=>{ drsBlurred=true; drsQuiet(); }); addEventListener('focus',()=>{ drsBlurred=false; drsQuiet(); }); document.addEventListener('visibilitychange',drsQuiet);
+for(const ev of ['pointermove','pointerdown','keydown','wheel','touchstart']) addEventListener(ev,()=>{ drsInput=performance.now(); },{passive:true,capture:true});
 function stepDRS(now){
-  const dt=now-drsLast; drsLast=now; if(cfg.adaptive===false){ if(drs!==1){ drs=1; window.__drs=1; applyCfg(); } return; } if(dt>1500||dt<=0||document.hidden||now-drsT<1500) return; if(now<drsQuietUntil||!document.hasFocus()){ drsEma=20; drsSlow=drsFast=0; return; } drsEma+=(dt-drsEma)*.08;
+  const dt=now-drsLast; drsLast=now; if(cfg.adaptive===false){ if(drs!==1){ drs=1; window.__drs=1; applyCfg(); } return; } if(dt>1500||dt<=0||document.hidden||now-drsT<1500) return; if(now<drsQuietUntil||(drsBlurred&&now-drsInput>8000)){ drsEma=20; drsSlow=drsFast=0; return; } drsEma+=(dt-drsEma)*.08;
   // frames stuck at ~33 ms even after we cut resolution and effects = the display is capped at 30 fps, not the GPU: stop degrading
   if(!capped30){ if(drs<=.72&&autoStack.length>=1&&drsEma>31.5&&drsEma<35.5){ if(++capHits>120){ capped30=true; capHits=0; try{ localStorage.setItem('voxel_cap30','1'); }catch(e){} showToast('Display looks limited to 30 fps - restoring visual quality'); } } else capHits=Math.max(0,capHits-1); }
   else if(drsEma<22){ if(++uncap>600){ capped30=false; uncap=0; try{ localStorage.removeItem('voxel_cap30'); }catch(e){} } } else uncap=0;
@@ -1834,7 +1838,7 @@ function perfText(st){
   const q=`tier ${TIER} - ${Math.round(100*cfg.scale*(window.__drs||1))}% res - shadows ${cfg.shadows} - view ${cfg.rd}${cfg.ao?' - AO':''}${cfg.bloom?' - bloom':''}${cfg.cine?' - cinematic':''}`;
   return `FPS ${st?st.fps.toFixed(0):'-'}   1% low ${st?st.low.toFixed(0):'-'}   frame ${st?st.avg.toFixed(1):'-'} ms (worst ${st?st.max.toFixed(0):'-'})
 CPU: update ${perf.update.toFixed(1)} ms - submit ${perf.render.toFixed(1)} ms  ${st&&st.avg-perf.update-perf.render>6?'(GPU-bound)':'(CPU-bound)'}
-${mp?`Net: ${pingMs} ms ping - ${(netInRate/1024).toFixed(1)} KB/s down - ${others.size+1} online\n`:''}Draw: ${renderer.info.render.calls} calls - ${(renderer.info.render.triangles/1000).toFixed(0)}k tris - ${chunks.size} chunks (${genReq.size}/${meshReq.size} pending)
+${mp?`Net: ${ws&&ws.isWt?'WebTransport':'WebSocket'} - ${pingMs} ms ping - ${(netInRate/1024).toFixed(1)} KB/s down - ${others.size+1} online\n`:''}Draw: ${renderer.info.render.calls} calls - ${(renderer.info.render.triangles/1000).toFixed(0)}k tris - ${chunks.size} chunks (${genReq.size}/${meshReq.size} pending)
 Mobs ${mobViews.size} - ${mem}
 Quality: ${q}
 Auto-lowered: ${lowered}

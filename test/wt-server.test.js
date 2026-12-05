@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { encodeClient, decodeServer, F_STATE } from '../shared/binproto.js';
+import { solvePow } from '../shared/pow.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..'), PORT = 8145, WT = 4745, sleep = ms => new Promise(r => setTimeout(r, ms));
 let WebTransport = null, haveOpenssl = true, proc, data, info;
@@ -17,7 +18,7 @@ run('WebTransport transport', () => {
   beforeAll(async () => {
     data = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-wt-'));
     execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', path.join(data, 'wt-key.pem'), '-out', path.join(data, 'wt-cert.pem'), '-days', '10', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { stdio: 'ignore' });
-    proc = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ADMIN_PASSWORD: 'test-admin-password-123', LOG_LEVEL: 'error', MAX_PER_IP: '100', WS_RATE: '1000', VR_BOT_PROTECTION: 'off', VR_WT_PORT: String(WT), VR_WT_HOST: '127.0.0.1' }, stdio: 'ignore' });
+    proc = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ADMIN_PASSWORD: 'test-admin-password-123', LOG_LEVEL: 'error', MAX_PER_IP: '100', WS_RATE: '1000', VR_BOT_PROTECTION: 'enforce', VR_WT_PORT: String(WT), VR_WT_HOST: '127.0.0.1' }, stdio: 'ignore' });
     for (let i = 0; i < 80; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) break; } catch { /* starting */ } await sleep(150); }
     await sleep(800); info = await (await fetch(`http://127.0.0.1:${PORT}/api/info`)).json();
   }, 30000);
@@ -33,7 +34,10 @@ run('WebTransport transport', () => {
     const onFrame = u => { if (u[0] === F_STATE) { states++; return; } const m = decodeServer(u); if (m) got.push(m); };
     (async () => { const rd = stream.readable.getReader(); let buf = new Uint8Array(0); for (;;) { const { done, value } = await rd.read(); if (done) break; const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb; while (buf.length >= 4) { const n = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, true); if (buf.length < 4 + n) break; onFrame(buf.slice(4, 4 + n)); buf = buf.subarray(4 + n); } } })().catch(() => {});
     (async () => { const dr = wt.datagrams.readable.getReader(); for (;;) { const { done, value } = await dr.read(); if (done) break; dgrams.push(value.length); onFrame(value); } })().catch(() => {});
-    await sendFrame({ t: 'hello', world: 'main', name: 'WtPlayer', uid: 'wt1' });
+    await w.write(new Uint8Array(4)); // announce the stream (empty frame), exactly like the browser client
+    for (let i = 0; i < 60 && !got.some(m => m.t === 'challenge'); i++) await sleep(50);
+    const ch = got.find(m => m.t === 'challenge'); expect(ch).toBeTruthy(); // the server speaks first: bot-protection challenge
+    await sendFrame({ t: 'hello', world: 'main', name: 'WtPlayer', uid: 'wt1', pow: solvePow(ch.nonce, ch.bits) });
     for (let i = 0; i < 100 && !got.some(m => m.t === 'init'); i++) await sleep(50);
     expect(got.some(m => m.t === 'init')).toBe(true);
     const dw = (wt.datagrams.createWritable ? wt.datagrams.createWritable() : wt.datagrams.writable).getWriter();
@@ -48,7 +52,7 @@ run('WebTransport transport', () => {
   it('rejects a bad world and bad hello cleanly', async () => {
     const hash = Uint8Array.from(info.wt.hash.match(/../g).map(h => parseInt(h, 16)));
     const wt = new WebTransport(`https://127.0.0.1:${WT}/wt`, { serverCertificateHashes: [{ algorithm: 'sha-256', value: hash }] }); await wt.ready;
-    const stream = await wt.createBidirectionalStream(), w = stream.writable.getWriter(); const b = encodeClient({ t: 'hello', world: 'no-such-world', name: 'X' }), f = new Uint8Array(4 + b.length); new DataView(f.buffer).setUint32(0, b.length, true); f.set(b, 4); await w.write(f);
+    const stream = await wt.createBidirectionalStream(), w = stream.writable.getWriter(); await w.write(new Uint8Array(4)); await sleep(300); const b = encodeClient({ t: 'hello', world: 'no-such-world', name: 'X' }), f = new Uint8Array(4 + b.length); new DataView(f.buffer).setUint32(0, b.length, true); f.set(b, 4); await w.write(f);
     const info2 = await Promise.race([wt.closed.then(c => ({ closed: true, c }), () => ({ closed: true })), sleep(5000).then(() => ({ closed: false }))]); expect(info2.closed).toBe(true);
   }, 20000);
 });

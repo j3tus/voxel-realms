@@ -26,7 +26,7 @@ export class WtSocket extends EventEmitter {
     this.readyState = 1;
     (async () => { const rd = ctl.readable.getReader(); let buf = new Uint8Array(0);
       try { for (;;) { const { done, value } = await rd.read(); if (done) break; buf = concat(buf, value);
-        while (buf.length >= 4) { const n = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, true); if (n > MAX_FRAME) { this.close(4002, 'frame too big'); return; } if (buf.length < 4 + n) break; this.emit('message', Buffer.from(buf.subarray(4, 4 + n)), true); buf = buf.subarray(4 + n); } } } catch { /* closed */ }
+        while (buf.length >= 4) { const n = new DataView(buf.buffer, buf.byteOffset, 4).getUint32(0, true); if (n > MAX_FRAME) { this.close(4002, 'frame too big'); return; } if (buf.length < 4 + n) break; if (n === 0) { buf = buf.subarray(4); continue; } /* empty frame = the client announcing its stream */ this.emit('message', Buffer.from(buf.subarray(4, 4 + n)), true); buf = buf.subarray(4 + n); } } } catch { /* closed */ }
       this.#closed(); })();
     (async () => { try { const dr = s.datagrams.readable.getReader(); for (;;) { const { done, value } = await dr.read(); if (done) break; this.emit('message', Buffer.from(value), true); } } catch { /* closed */ } })();
     s.closed.then(() => this.#closed(), () => this.#closed());
