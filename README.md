@@ -75,6 +75,7 @@ On first start the server prints a generated admin password once. Set your own w
 | Break / place block | left / right click |
 | **Shoot / aim down sights** | left click (hold for full-auto) / **hold right click** |
 | Reload / weapons | `R` / `1`-`4` |
+| Inventory (`E`) | hover a block and press `1`-`9` to assign it, Shift-click for the first free slot, right-click for the next slot, drag hotbar slots to swap, right-click a slot to clear it |
 | Chat / map / help | `T` / `M` / `H` |
 | Fullscreen / switch server (desktop app) | `F11` / `Ctrl+Shift+S` |
 

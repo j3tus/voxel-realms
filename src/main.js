@@ -1138,10 +1138,23 @@ function moveState(){ if(P.fly) return 4; const w=isWater(getB(Math.floor(P.x),M
 
 
 /* ============================ HUD ============================ */
-function icon(id,size=38){
-  const c=document.createElement('canvas'); c.width=c.height=size*2; const g=c.getContext('2d'); const t=TILES[id][id===GRASS?1:0];
-  g.imageSmoothingQuality='high'; g.drawImage(atlas,(t%ATL)*TS,Math.floor(t/ATL)*TS,TS,TS,0,0,size*2,size*2); return c;
+/** Block icons are small isometric cubes (lit top, shaded left and right sides, soft shadow) drawn from the texture atlas and cached per size. */
+const isoCache=new Map();
+function isoCube(id,px){
+  const key=id+'@'+px; const hit=isoCache.get(key); if(hit) return hit;
+  const c=document.createElement('canvas'); c.width=c.height=px; const g=c.getContext('2d'); g.imageSmoothingEnabled=true; g.imageSmoothingQuality='high';
+  const tl=TILES[id]||[0,0,0], side=tl[0], top=tl[1], sx=t=>(t%ATL)*TS, sy=t=>Math.floor(t/ATL)*TS;
+  const W=px*.9, dy=W*.25, H=W*.5, cx=px/2, y0=(px-(2*dy+H))/2;
+  g.fillStyle='rgba(0,0,0,.22)'; g.beginPath(); g.ellipse(cx,y0+2*dy+H*.98,W*.38,dy*.5,0,0,Math.PI*2); g.fill(); // contact shadow
+  const face=(tile,ox,oy,ax,ay,bx,by,shade,poly)=>{ g.save(); g.beginPath(); poly.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y)); g.closePath(); g.clip();
+    g.setTransform(ax/TS,ay/TS,bx/TS,by/TS,ox,oy); g.drawImage(atlas,sx(tile),sy(tile),TS,TS,-.5,-.5,TS+1,TS+1); g.setTransform(1,0,0,1,0,0); if(shade){ g.fillStyle='rgba(0,0,0,'+shade+')'; g.fill(); } g.restore(); };
+  const T=[[cx,y0],[cx+W/2,y0+dy],[cx,y0+2*dy],[cx-W/2,y0+dy]], L=[[cx-W/2,y0+dy],[cx,y0+2*dy],[cx,y0+2*dy+H],[cx-W/2,y0+dy+H]], R=[[cx,y0+2*dy],[cx+W/2,y0+dy],[cx+W/2,y0+dy+H],[cx,y0+2*dy+H]];
+  face(side,cx-W/2,y0+dy,W/2,dy,0,H,.30,L); face(side,cx,y0+2*dy,W/2,-dy,0,H,.5,R); face(top,cx,y0,W/2,dy,-W/2,dy,0,T);
+  g.lineWidth=Math.max(1,px/48); g.lineJoin='round'; g.strokeStyle='rgba(0,0,0,.4)'; for(const p of [T,L,R]){ g.beginPath(); p.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y)); g.closePath(); g.stroke(); }
+  g.strokeStyle='rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(cx-W/2+1,y0+dy); g.lineTo(cx,y0+1); g.lineTo(cx+W/2-1,y0+dy); g.stroke(); // rim light on the top edges
+  isoCache.set(key,c); return c;
 }
+function icon(id,size=38){ const px=size*2, c=document.createElement('canvas'); c.width=c.height=px; c.getContext('2d').drawImage(isoCube(id,px),0,0); return c; }
 const hbEl=document.getElementById('hotbar'), toast=document.getElementById('toast');
 function renderHotbar(){
   hbEl.innerHTML=''; const sv=survival();
@@ -1198,14 +1211,21 @@ window.__arena=arena; const inArena=()=>mp&&arena.active();
 /** gun-only modes (everything FPS except Bed Wars / Tower Defence): no block outline, held block, hotbar, mining or block raycast. Derived from the mode every frame so it is right from the very first frame. */
 function fpsOnly(){ return inArena()&&arena.pvp()&&!arena.builds(); }
 const locked=()=>!modalOpen&&(document.pointerLockElement===canvas || (fallback&&started&&!paused&&!invOpen));
-let invCat='all';
+let invCat='all', hoverId=0;
 const tipEl=document.getElementById('tooltip');
+const INFO={ 7:'Source water. Flows, fills pits and drains away when its source is removed.', 28:'Glows: the brightest light source.', 31:'Fills the area around it with water, lowest cells first, up to its own height. Break it to stop.', 9:'See-through. Lets light in.', 6:'Grows on trees. Drops nothing special.', 26:'Smooth, translucent building block.', 25:'Almost unbreakable.', 27:'Decorative shelves of books.', 29:'Decorative block of solid gold.', 30:'Decorative block of solid diamond.' };
+const catOf=id=>{ for(const [k,v] of Object.entries(CATS)) if(v&&v.includes(id)) return k; return ''; };
+let recent=[]; try{ recent=JSON.parse(localStorage.getItem('voxel_recent')||'[]').filter(i=>i>0&&i<NAMES.length); }catch(e){ recent=[]; }
+const noteUse=id=>{ recent=[id,...recent.filter(i=>i!==id)].slice(0,18); try{ localStorage.setItem('voxel_recent',JSON.stringify(recent)); }catch(e){} };
+/** put an item into a hotbar slot (and remember it), keeping the hotbar free of duplicates */
+function giveSlot(id,i){ const j=hotbar.indexOf(id); if(j>=0&&j!==i) hotbar[j]=hotbar[i]; hotbar[i]=id; slot=i; noteUse(id); renderHotbar(); renderInv(); saveDirty=true; sfx(500,.05,'triangle',.05); }
+addEventListener('keydown',e=>{ if(!invOpen||document.activeElement===document.getElementById('invsearch')) return; if(/^[1-9]$/.test(e.key)&&hoverId){ giveSlot(hoverId,+e.key-1); showToast(NAMES[hoverId]+' -> slot '+e.key); e.preventDefault(); e.stopPropagation(); } },true);
 function bindTip(el,id){
   el.onmouseenter=el.onmousemove=e=>{
-    let h='<b>'+esc(NAMES[id])+'</b>'; if(survival()&&items[id]) h+='<div>You have '+items[id]+'</div>';
+    hoverId=id; let h='<b>'+esc(NAMES[id])+'</b>'+(catOf(id)?' <span class="g" style="text-transform:capitalize;opacity:.6">'+esc(catOf(id))+'</span>':''); if(INFO[id]) h+='<div style="opacity:.8;max-width:220px;white-space:normal">'+esc(INFO[id])+'</div>'; if(HARD[id]) h+='<div class="g">Hardness '+HARD[id]+'</div>'; if(survival()&&items[id]) h+='<div>You have '+items[id]+'</div>'; if(invOpen) h+='<div class="g" style="opacity:.6">Click: select slot &middot; 1-9: assign &middot; Shift-click: first free slot &middot; Right-click: next slot</div>';
     if(economyOn()){ const sp=sellP(id), bp=buyP(id); if(sp) h+='<div class="g">Sells for '+sp+' c'+(bp?' &middot; buy '+bp+' c':'')+'</div>'; }
     tipEl.innerHTML=h; tipEl.style.display='block'; tipEl.style.left=Math.min(innerWidth-250,e.clientX+16)+'px'; tipEl.style.top=(e.clientY+16)+'px'; };
-  el.onmouseleave=()=>{ tipEl.style.display='none'; };
+  el.onmouseleave=()=>{ tipEl.style.display='none'; if(hoverId===id) hoverId=0; };
 }
 function renderInv(){
   tipEl.style.display='none';
@@ -1213,28 +1233,31 @@ function renderInv(){
   document.getElementById('invtitle').textContent=sv?'Survival inventory':'Creative inventory';
   document.getElementById('invbody').classList.toggle('sv',sv);
   const tabs=document.getElementById('invtabs'); tabs.style.display=sv?'none':'flex'; tabs.innerHTML='';
-  for(const k of Object.keys(CATS)){ const t=document.createElement('span'); t.textContent=k[0].toUpperCase()+k.slice(1); if(k===invCat) t.className='on'; t.onclick=()=>{ invCat=k; renderInv(); }; tabs.append(t); }
+  for(const k of ['all','recent',...Object.keys(CATS).filter(x=>x!=='all')]){ const t=document.createElement('span'); t.textContent=k[0].toUpperCase()+k.slice(1); if(k===invCat) t.className='on'; t.onclick=()=>{ invCat=k; renderInv(); }; tabs.append(t); }
   g.innerHTML=''; let n=0;
   for(let id=1;id<NAMES.length;id++){
-    if(isWater(id)&&(id!==WATER||sv)) continue; if(sv&&!items[id]) continue; if(!sv&&CATS[invCat]&&!CATS[invCat].includes(id)) continue; if(q&&!NAMES[id].toLowerCase().includes(q)) continue;
+    if(isWater(id)&&(id!==WATER||sv)) continue; if(sv&&!items[id]) continue; if(!sv&&invCat==='recent'&&!recent.includes(id)) continue; if(!sv&&CATS[invCat]&&!CATS[invCat].includes(id)) continue; if(q&&!NAMES[id].toLowerCase().includes(q)) continue;
     const s=document.createElement('div'); s.className='slot'; s.appendChild(icon(id,44)); bindTip(s,id); s.draggable=true; s.ondragstart=e=>{ e.dataTransfer.setData('text/plain',String(id)); e.dataTransfer.effectAllowed='copy'; };
     if(sv){ const c=document.createElement('em'); c.textContent=items[id]; s.appendChild(c); }
-    s.onclick=()=>{ hotbar[slot]=id; renderHotbar(); renderInv(); showToast(NAMES[id]); saveDirty=true; }; g.append(s); n++;
+    if(hotbar.includes(id)) s.classList.add('inbar');
+    s.onclick=e=>{ if(e.shiftKey){ const free=hotbar.findIndex(h=>!h); giveSlot(id,free>=0?free:slot); } else giveSlot(id,slot); showToast(NAMES[id]); };
+    s.oncontextmenu=e=>{ e.preventDefault(); giveSlot(id,(slot+1)%9); showToast(NAMES[id]+' -> slot '+(slot+1)); }; g.append(s); n++;
   }
-  if(!n){ g.innerHTML='<div class="empty" style="grid-column:1/-1">'+(sv?'Nothing yet - go mine some blocks!':'No blocks match.')+'</div>'; }
+  if(!n){ g.innerHTML='<div class="empty" style="grid-column:1/-1">'+(sv?'Nothing yet - go mine some blocks!':invCat==='recent'?'Blocks you use will show up here.':'No blocks match.')+'</div>'; }
   const cr=document.getElementById('craft'); cr.innerHTML='';
   if(sv){ const h=document.createElement('h3'); h.textContent='Crafting'; h.style.margin='0 0 8px'; cr.append(h);
     for(const rc of RECIPES){ const can=Object.entries(rc.inp).every(([id,c])=>(items[id]||0)>=c);
       const row=document.createElement('div'); row.className='rec'; row.appendChild(icon(rc.out,30));
-      const info=document.createElement('div'); info.className='ing'; info.innerHTML='<b style="opacity:1">'+rc.n+'x '+NAMES[rc.out]+'</b><br>'+Object.entries(rc.inp).map(([id,c])=>c+' '+NAMES[id]).join(', ');
+      const info=document.createElement('div'); info.className='ing'; const nm=document.createElement('b'); nm.style.opacity=1; nm.textContent=rc.n+'x '+NAMES[rc.out]; info.append(nm,document.createElement('br')); for(const [iid,c] of Object.entries(rc.inp)){ const have=(items[iid]||0)>=c, chip=document.createElement('span'); chip.style.cssText='display:inline-flex;align-items:center;gap:2px;margin:2px 8px 0 0;'+(have?'':'color:#fb7185'); const ic=icon(+iid,16); ic.style.cssText='width:20px;height:20px'; chip.append(ic,document.createTextNode(c+' '+NAMES[iid]+(sv?' ('+(items[iid]||0)+')':''))); info.append(chip); }
       const b=document.createElement('button'); b.textContent='Craft'; b.disabled=!can;
       b.onclick=()=>{ if(mp){ ws&&ws.readyState===1&&sendNet({t:'craft',r:RECIPES.indexOf(rc)}); sfx(300,.08,'triangle',.06); return; } for(const [id,c] of Object.entries(rc.inp)){ items[id]-=c; if(items[id]<=0){ delete items[id]; hotbar=hotbar.map(h=>h===+id?0:h); } } addItem(rc.out,rc.n); sfx(300,.08,'triangle',.06); renderInv(); };
       row.append(info,b); cr.append(row); } }
   const bar=document.getElementById('invbar'); bar.innerHTML='';
   hotbar.forEach((id,i)=>{ const s=document.createElement('div'); s.className='slot'+(i===slot?' sel':''); if(id){ s.appendChild(icon(id,44)); if(sv){ const c=document.createElement('em'); c.textContent=items[id]||0; s.appendChild(c); } }
     const nn=document.createElement('i'); nn.textContent=i+1; s.appendChild(nn); s.onclick=()=>{ selectSlot(i); renderInv(); }; if(id) bindTip(s,id);
+    s.oncontextmenu=e=>{ e.preventDefault(); hotbar[i]=0; renderHotbar(); renderInv(); saveDirty=true; sfx(380,.05,'triangle',.05); }; if(id){ s.draggable=true; s.ondragstart=e=>{ e.dataTransfer.setData('text/plain','slot:'+i); e.dataTransfer.effectAllowed='move'; }; }
     s.ondragover=e=>{ e.preventDefault(); s.style.background='rgba(94,234,212,.3)'; }; s.ondragleave=()=>{ s.style.background=''; };
-    s.ondrop=e=>{ e.preventDefault(); const d=+e.dataTransfer.getData('text/plain'); if(d>0&&d<NAMES.length){ hotbar[i]=d; slot=i; renderHotbar(); renderInv(); saveDirty=true; sfx(500,.05,'triangle',.05); } };
+    s.ondrop=e=>{ e.preventDefault(); s.style.background=''; const raw=e.dataTransfer.getData('text/plain'); if(raw.startsWith('slot:')){ const j=+raw.slice(5); [hotbar[i],hotbar[j]]=[hotbar[j],hotbar[i]]; slot=i; renderHotbar(); renderInv(); saveDirty=true; sfx(500,.05,'triangle',.05); return; } const d=+raw; if(d>0&&d<NAMES.length) giveSlot(d,i); };
     bar.append(s); });
 }
 function toggleInv(){
