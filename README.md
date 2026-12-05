@@ -115,3 +115,19 @@ Reference numbers (one laptop core, local): 160 bots across 4 worlds -> **0.5 ms
 Binary 19-byte state records with **interest management** (players <=192 blocks, NPCs <=112 blocks), batched block edits (one message per tick), edits stored once per chunk
 (no per-edit string keys), **append-only journal** persistence (O(1) per edit; snapshot compaction on backup/shutdown), streamed join sync in 4000-edit batches,
 back-pressure (lossy frames dropped for slow clients), brotli/gzip for HTTP, permessage-deflate for sockets, u16 ids, 20 Hz fixed tick with drift compensation.
+
+## Accounts, join password and bot protection
+
+Three independent, optional layers; a public server can use none of them.
+
+| Layer | Setting | What it does |
+|---|---|---|
+| **Join password** | `config.password` (admin panel) | One shared password to enter the server. |
+| **Accounts** | `AUTH_MODE=open` (default) or `accounts`, `AUTH_REGISTRATION=0` to close sign-ups. Also `PATCH /api/admin/auth {mode, registration}` | `open`: anyone joins with any name, but registered names are reserved so nobody can impersonate a registered player. `accounts`: players must register or log in; their identity, wallet, ops and bans are bound to the account instead of a client-supplied id. Passwords are scrypt-hashed, sessions are random tokens stored only as hashes, logins are throttled. Admin: `GET /api/admin/accounts`, `DELETE /api/admin/accounts/:name`, `POST /api/admin/accounts/:name/password`. |
+| **Bot protection** | `VR_BOT_PROTECTION=off\|log\|enforce` (default `enforce`), or `PATCH /api/admin/botguard {mode, bits}` | Every connection gets a proof-of-work challenge (about 0.1 s in a browser; the game client answers it automatically) and behaviour checks run after joining (chat spam, long movement without ever turning the camera, message floods). Scripted clients that skip the handshake are refused. `log` only records failures. |
+
+**Developer bypass.** Bots and load-test tools you write yourself can skip bot protection by proving they know the server's private bypass secret: send `hello.bypass = HMAC-SHA256(secret, "vr-bypass:" + challenge.nonce)` (hex), where `challenge` is the `{t:'challenge'}` message the server sends first. The secret is random per server, printed once on first start, stored in `data/config.json` (mode 600) or set with `VR_BOT_BYPASS_SECRET`, and readable by the admin at `GET /api/admin/botguard/secret`; rotate it with `POST /api/admin/botguard/rotate`. It is deliberately **not** in the source code (a hard-coded backdoor in a public repository would be public too), and the HMAC means the secret never crosses the wire and a captured hello cannot be replayed.
+
+**Player cap.** Worlds hold up to `MAX_WORLD_PLAYERS` players (default 500, was a fixed 64). 400 bots in one world used about 9 ms of the 50 ms tick on a desktop PC.
+
+**Watching a load test.** `node test/live-bots.mjs --url http://127.0.0.1:8080 --password <admin> --bypass <secret> --worlds 2 --maxp 400` keeps bots connected and ramps them up until you press Ctrl+C. Join the server in the game and pick the "Live bots" world to watch them walk, build and chat. (`test/stress.mjs` is the one-shot, pass/fail version.)

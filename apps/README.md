@@ -10,10 +10,10 @@ seeded from `launcher/config.json` (edit it to ship your own default server).
 | `mobile/` | Capacitor 7 (Android project is committed) | Android, iOS | Android: `cd apps/mobile && npm i && npx cap sync android && cd android && ./gradlew assembleDebug` (needs JDK 21 + Android SDK). iOS: on a Mac, `npm run ios:add` then `npx cap open ios` |
 
 Everything builds in CI: Actions -> *apps* -> Run workflow (installers for the three desktop systems + an Android APK as artifacts).
-Desktop menu: Game -> Switch server (Ctrl/Cmd+Shift+S), Reload, Fullscreen (F11). The mobile app is locked to landscape and the game's touch controls take over; the page gets `?app=1` so it can tell it is running inside an app.
+Desktop: no menu bar (macOS keeps the standard app menu); shortcuts Ctrl/Cmd+Shift+S = switch server, Ctrl/Cmd+R = reload, F11 = fullscreen. The app auto-updates (see "Auto-update" below). The mobile app is locked to landscape and the game's touch controls take over; the page gets `?app=1` so it can tell it is running inside an app.
 
 Status: written and reviewed, **not yet built or run on a device** (the Pi that hosts the game cannot build either). The first CI run is the real test; expect small fixes.
-Not done yet: code signing / notarisation, store listings, app icons for Android/iOS (default Capacitor art; `desktop/icon.png` is the source icon), auto-update.
+Not done yet: code signing / notarisation, store listings, app icons for Android/iOS (default Capacitor art; `desktop/icon.png` is the source icon).
 
 ## Releasing (GitHub)
 1. Create the GitHub repo and push this project (`git init`, add the remote, push; the repo root is this folder).
@@ -21,3 +21,7 @@ Not done yet: code signing / notarisation, store listings, app icons for Android
 3. Publish: `git tag v1.0.0 && git push --tags`. The *apps* workflow builds everything and attaches fixed-name files to the release
    (`voxel-realms-windows-x64-setup.exe`, `-windows-x64.msi`, `-macos.dmg`, `-linux-x64.AppImage`, `-linux-x64.deb`, `-android.apk`),
    which is what `/site/download.html` links to via `releases/latest/download/`. Until the repo is set the page shows "not published yet".
+
+## Auto-update and version history (desktop)
+The desktop app checks GitHub Releases (`latest.json`) on every launch, asks once, then downloads, verifies the signature, installs and restarts. The server picker also has **Check for updates** and **Version history** (release notes from GitHub). The game itself never needs an app update; it is always the server's own web client.
+One-time setup: the updater public key is in `tauri.conf.json`; the matching private key (generated with `npx tauri signer generate`) must be added to the repo as the secret `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, empty if none). Keep a backup: lose it and installed apps can never update again. Release with `git tag v1.0.1 && git push --tags`; CI stamps the tag version into the app, signs the installers and attaches `latest.json`.

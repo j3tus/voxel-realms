@@ -117,7 +117,7 @@ export function runExtra(w, p, raw, a, say, admin) {
       hooks.act?.('POST', `/api/admin/players/${t.p.id}/${cmd === 'deop' ? 'op' : cmd === 'unmute' ? 'mute' : cmd}`, body).catch(() => {}); say(`${cmd} ${t.p.name}: done.`); return true;
     }
     case 'unban': { if (need()) return true; if (!a[0]) { say('Usage: /unban <name>'); return true; } hooks.act?.('DELETE', '/api/admin/bans', { kind: 'names', value: a[0].toLowerCase() }).catch(() => {}); say(`Unbanned name "${a[0]}" (IP/device bans: web panel → Security).`); return true; }
-    case 'heal': { if (need()) return true; const t = a[0] ? target(a[0]) : p && { w, p }; if (!t) { say('Usage: /heal [player]'); return true; } if (t.p.mg) { t.p.mg.hp = 20; t.p.mg.alive = true; t.w.mg?.sendHp?.(t.p); } say(`Healed ${t.p.name}.`); return true; }
+    case 'heal': { if (need()) return true; const t = a[0] ? target(a[0]) : p && { w, p }; if (!t) { say('Usage: /heal [player]'); return true; } if (t.p.mg) { t.p.mg.hp = 100; t.p.mg.alive = true; t.w.mg?.sendHp?.(t.p); } say(`Healed ${t.p.name}.`); return true; }
     case 'bring': { if (need()) return true; if (!p) { say('Console cannot bring players.'); return true; } const t = target(a[0]); if (!t) { say('No player called "' + (a[0] || '') + '" is online.'); return true; } if (t.w !== w) { say('They are in another world. Use /msg or have them /join.'); return true; } t.p.x = p.x; t.p.y = p.y; t.p.z = p.z; w.send(t.p, { t: 'tp', x: p.x, y: p.y, z: p.z }); say(`Brought ${t.p.name}.`); return true; }
     default: return false;
   }

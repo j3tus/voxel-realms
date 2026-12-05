@@ -1,4 +1,5 @@
 import { CHANGELOG } from './changelog.js';
+import { solvePow } from '../shared/pow.js';
 import { createAudio } from './audio.js';
 import { createMusicPlayer } from './musicplayer.js';
 import * as THREE from 'three';
@@ -57,7 +58,7 @@ const terrainH = (x,z)=>wg.terrainH(x,z);
 let saveDirty = false;
 setTimeout(()=>{ saveDirty=true; },0);
 const CFG_KEY='voxel_cfg';
-const cfg={ao:false,ui_crosshair:true,ui_hotbar:true,ui_chat:true,ui_vitals:true,ui_prompt:true,time:'cycle',day:420,rd:7,fly:1,shadows:2,fov:75,bright:1,scale:1,fog:1,curve:.0002,round:1,bump:1.6,clouds:true,vig:true,sens:1,inv:false,vol:1,volMusic:.5,volSfx:1,volAmb:.8,musicMode:'game',debug:false,hints:true,coords:true,bob:true,bloom:false,cine:false,adaptive:true,minimap:true,weather:true};
+const cfg={ao:false,ui_crosshair:true,ui_hotbar:true,ui_chat:true,ui_vitals:true,ui_prompt:true,time:'cycle',day:420,rd:7,fly:1,shadows:2,fov:75,bright:1,scale:1,fog:1,curve:.0002,round:1,bump:1.6,clouds:true,vig:true,sens:1,inv:false,vol:1,volMusic:.5,volSfx:1,volAmb:.5,musicMode:'game',debug:false,hints:true,coords:true,bob:true,bloom:false,cine:false,adaptive:true,minimap:true,weather:true,blood:true};
 const IS_TOUCH=(navigator.maxTouchPoints>0&&matchMedia('(pointer:coarse)').matches)||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 if(IS_TOUCH) Object.assign(cfg,{rd:5,shadows:1,ao:false,bloom:false,scale:.85,clouds:false,bump:1,round:0}); // phones: lighter defaults (user changes still win)
 const DEFAULT_CFG=JSON.parse(JSON.stringify(cfg));
@@ -122,7 +123,8 @@ const hemi = new THREE.HemisphereLight(0xcfe8ff, 0x6b5a45, 2.4); scene.add(hemi)
 const sun = new THREE.DirectionalLight(0xfff1d6, 3.6);
 sun.castShadow = true; sun.shadow.mapSize.set(4096,4096);
 Object.assign(sun.shadow.camera,{left:-64,right:64,top:64,bottom:-64,near:1,far:360});
-sun.shadow.bias = -.0004; sun.shadow.normalBias = .05;
+sun.shadow.bias = -.0006; sun.shadow.normalBias = .07;
+const SH_UP=new THREE.Vector3(0,1,0), shL=new THREE.Vector3(), shR=new THREE.Vector3(), shU=new THREE.Vector3(), shT=new THREE.Vector3();
 scene.add(sun, sun.target);
 
 const atlasTex = new THREE.CanvasTexture(atlas);
@@ -537,7 +539,7 @@ function stepPlayer(h,sprint){
   P.vx+=(tx-P.vx)*k; P.vz+=(tz-P.vz)*k;
   if(P.fly){ const ty=((keys.Space?1:0)-((keys.ShiftLeft||keys.ShiftRight)?1:0))*(sprint?14:9); P.vy+=(ty-P.vy)*Math.min(1,h*8); }
   else if(inWater){ if(keys.Space&&!wb) P.vy=Math.max(P.vy,8.4); else{ const tv=keys.Space?4.2:(wb?-1.3:-2.6); P.vy+=(tv-P.vy)*Math.min(1,h*(keys.Space?7:3)); } }
-  else { P.vy=Math.max(-55,P.vy-28*h); if(keys.Space&&P.onGround) P.vy=8.6; }
+  else { P.vy=Math.max(-55,P.vy-28*h); if(keys.Space&&P.onGround){ P.vy=8.6; audio.jump(); } }
   const sneak=!P.fly&&!inWater&&P.onGround&&!sprint&&!axis.on&&!!(keys.ShiftLeft||keys.ShiftRight);
   if(sneak){ P.vx*=.45; P.vz*=.45; }
   const ivx=P.vx, ivz=P.vz;
@@ -585,7 +587,7 @@ function renderCareer(){
 }
 function careerEvent(ev){
   if(MODE!=='career'||mp||careerPaying) return; const r=careerProgress(career,ev); saveDirty=true;
-  if(r.done){ careerPaying=true; setCoins(coins+r.done.reward,true); careerPaying=false; showToast('Contract complete: '+r.done.text+'  +'+r.done.reward+' coins'); sfx(660,.2,'triangle',.1); fx.coins(P.x,P.y+1.3,P.z,16); }
+  if(r.done){ careerPaying=true; setCoins(coins+r.done.reward,true); careerPaying=false; showToast('Contract complete: '+r.done.text+'  +'+r.done.reward+' coins'); audio.coin(); fx.coins(P.x,P.y+1.3,P.z,16); }
   renderCareer();
 }
 setInterval(()=>{ if(MODE==='career') renderCareer(); },1000);
@@ -602,8 +604,9 @@ const mine={x:0,y:0,z:0,p:0};
 let thirdP=0, selfAv=null;
 function sfx(f,dur=.09,type='square',vol=.05){ audio.sfx(f,dur,type,vol); }
 
+const matOf=id=>{ const n=(NAMES[id]||'').toLowerCase(); return /glass|ice/.test(n)?'glass':/gold|iron|diamond block|obsidian/.test(n)?'metal':/stone|cobble|brick|ore|clay/.test(n)?'stone':/log|plank|bookshelf/.test(n)?'wood':/sand/.test(n)?'sand':/snow/.test(n)?'snow':/gravel/.test(n)?'gravel':/leaves|grass|wool/.test(n)?'grass':'dirt'; };
 function breakBlock(){
-  if(!hit||MODE==='lobby'||(inArena()&&arena.pvp())) return; tut.broke=true; vmPunch(); const id=hit.id; setBlock(hit.x,hit.y,hit.z,AIR); burst(hit.x,hit.y,hit.z,id); sfx(110+Math.random()*60,.12,'sawtooth');
+  if(!hit||MODE==='lobby'||(inArena()&&arena.pvp())) return; tut.broke=true; vmPunch(); const id=hit.id; setBlock(hit.x,hit.y,hit.z,AIR); burst(hit.x,hit.y,hit.z,id); audio.block(matOf(id),'break');
   if(survival()) addItem(dropOf(id)); // no-op online: the server grants the drop
 }
 function placeBlock(){
@@ -611,7 +614,7 @@ function placeBlock(){
   const x=hit.x+hit.n[0], y=hit.y+hit.n[1], z=hit.z+hit.n[2], cur=getB(x,y,z);
   if(cur&&!isWater(cur)) return;
   if(x+1>P.x-.3&&x<P.x+.3&&y+1>P.y&&y<P.y+1.8&&z+1>P.z-.3&&z<P.z+.3) return;
-  tut.placed=true; vmPunch(); fx.dust(x+.5,y+.1,z+.5,4,BLOCK_COLOR[bid]); setBlock(x,y,z,bid); sfx(230,.07,'triangle',.07); if(survival()) useItem(bid); careerEvent({kind:'place',n:1});
+  tut.placed=true; vmPunch(); fx.dust(x+.5,y+.1,z+.5,4,BLOCK_COLOR[bid]); setBlock(x,y,z,bid); audio.block(matOf(bid),'place'); if(survival()) useItem(bid); careerEvent({kind:'place',n:1});
 }
 const tut={moved:0,jumped:false,broke:false,placed:false,inv:false,help:false};
 const TUT=[['Move with {forward} {left} {back} {right}',()=>tut.moved>5],['Press {jump} to jump',()=>tut.jumped],['Left click to break a block',()=>tut.broke],['Right click to place a block',()=>tut.placed],['Press {inventory} to open your inventory',()=>tut.inv],['Press {help} any time for the controls',()=>tut.help]];
@@ -728,7 +731,7 @@ function openPlayerModal(o){
     pv={r,sc,cam,av,run:true}; const loop=()=>{ if(!pv||!pv.run) return; av.rotation.y+=.02; r.render(sc,cam); requestAnimationFrame(loop); }; loop();
   },actions:[{label:'Close'}],onClose:()=>{ if(pv){ pv.run=false; pv.r.dispose(); pv=null; } }});
 }
-document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('button,.tabs span,.srv,.pl')) sfx(520,.04,'triangle',.05); });
+document.addEventListener('click',e=>{ if(e.target.closest&&e.target.closest('button,.tabs span,.srv,.pl')) audio.uiClick(); });
 function mineUpdate(dt){
   if(fpsClass){ mine.p=0; return; }
   const sv=survival();
@@ -737,7 +740,7 @@ function mineUpdate(dt){
   if(mine.x!==hit.x||mine.y!==hit.y||mine.z!==hit.z){ mine.x=hit.x; mine.y=hit.y; mine.z=hit.z; mine.p=0; }
   mine.p+=dt/(HARD[hit.id]||1);
   crack.visible=true; crack.position.set(hit.x+.5,hit.y+.5,hit.z+.5); crack.material.map=crackTex[Math.min(9,Math.floor(mine.p*10))];
-  if(((mine.p*20)|0)!==(((mine.p-dt/(HARD[hit.id]||1))*20)|0)) sfx(150+Math.random()*40,.05,'square',.03);
+  if(((mine.p*20)|0)!==(((mine.p-dt/(HARD[hit.id]||1))*20)|0)) audio.block(matOf(hit.id),'mine');
   if(mine.p>=1){ mine.p=0; crack.visible=false; breakBlock(); }
 }
 function hurt(n){
@@ -778,6 +781,7 @@ function camEffects(dt){
   if(!thirdP){ dy=(Math.abs(Math.sin(camPhase))*.045-.02)*amp - landDip*.8*Math.min(1,landDip*3+.3); roll=Math.sin(camPhase)*.005*amp; }
   if(shakeT>0){ roll+=Math.sin(shakeT*70)*shakeT*.1; }
   if(S.dead){ roll=Math.min(1.45,deadT*2.2); dy-=Math.min(1.3,deadT*2); }
+  const adT=arena.deathT(); if(adT>0){ roll=Math.min(.9,adT*1.8); dy-=Math.min(1.1,adT*1.6); } // arena death: the camera slumps and tilts
   if(underwater) roll+=Math.sin(tNow()*1.3)*.008;
   camera.position.y+=dy; camera.rotation.z=roll;
 }
@@ -850,7 +854,7 @@ function updateMobs(dt){
     while(simAcc>=.05){ simAcc-=.05; sim.update(.05,[{id:'me',x:P.x,y:P.y,z:P.z,dead:S.dead}],{night:sunElev<-.02,sunElev}); }
     for(const ev of sim.drainEvents()){
       if(ev.t==='dmg'){ hurt(ev.n); P.vx+=ev.kx; P.vz+=ev.kz; P.vy=Math.max(P.vy,4); }
-      else if(ev.t==='mobdie') { burstColor(ev.x,ev.y,ev.z,ev.burn?0x777777:MOB_COLOR[ev.mtype],20); if(!ev.burn) sfx(90,.2,'sawtooth',.1); }
+      else if(ev.t==='mobdie') { burstColor(ev.x,ev.y,ev.z,ev.burn?0x777777:MOB_COLOR[ev.mtype],20); if(!ev.burn) audio.mobdie(); }
     }
     const st=[]; for(const m of sim.mobs.values()) st.push({id:m.id,type:m.type,x:m.x,y:m.y,z:m.z,yaw:m.yaw,hurt:m.hurt>0,atk:m.atk>.6});
     applyMobStates(st,dt,false);
@@ -863,7 +867,7 @@ function updateMobs(dt){
     if(targetEnt&&hit){ const hd=Math.hypot(hit.x+.5-o.x,hit.y+.5-o.y,hit.z+.5-o.z)-.5; if(hd<best) targetEnt=null; } }
 }
 function attackMob(m){
-  vmPunch(); fx.spark(m.x,m.y+(MOB[m.type].h*.6),m.z,0xff6b6b,10,3); const dmg=survival()?4:20; sfx(m.type==='pig'?260:170,.1,'sawtooth',.08);
+  vmPunch(); fx.spark(m.x,m.y+(MOB[m.type].h*.6),m.z,0xff6b6b,10,3); const dmg=survival()?4:20; audio.hit();
   if(!mp&&economyOn()&&m.type!=='villager'){ const mob=sim.mobs.get(m.id); if(mob&&mob.hp-dmg<=0&&MOB_REWARD[m.type]) addCoins(MOB_REWARD[m.type]); }
   if(mp){ if(ws&&ws.readyState===1) ws.send(JSON.stringify({t:'hit',id:m.id,dmg})); }
   else{ const r=sim.hit(m.id,dmg,P.x,P.z); if(r&&r.killed){ targetEnt=null; careerEvent({kind:'kill',of:m.type}); } }
@@ -871,7 +875,7 @@ function attackMob(m){
 function interactMob(m){
   if(m.type==='villager'&&economyOn()){ sfx(330,.1,'triangle',.06); openTrade(); return; }
   if(m.type==='villager'){ showToast('Villager: "'+VILLAGER_LINES[Math.random()*VILLAGER_LINES.length|0]+'"'); sfx(330,.1,'triangle',.06); }
-  else if(m.type==='pig'){ sfx(200,.12,'square',.06); setTimeout(()=>sfx(170,.1,'square',.06),120); showToast('Oink!'); }
+  else if(m.type==='pig'){ audio.pig(); showToast('Oink!'); }
 }
 
 /* ============================ avatars ============================ */
@@ -956,8 +960,8 @@ function handleNet(m){
     case 'transfer': travel(m); break;
     case 'toast': showToast(m.text); break;
     case 'weather': setWeather(m.type); break;
-    case 'dmg': hurt(m.n); P.vx+=m.kx||0; P.vz+=m.kz||0; P.vy=Math.max(P.vy,4); break;
-    case 'fx': if(m.kind==='mobdie'){ burstColor(m.x,m.y,m.z,m.burn?0x777777:MOB_COLOR[m.mtype],20); if(!m.burn) sfx(90,.2,'sawtooth',.1); } break;
+    case 'dmg': arena.onDamage(m); hurt(m.n); P.vx+=m.kx||0; P.vz+=m.kz||0; P.vy=Math.max(P.vy,4); break;
+    case 'fx': if(m.kind==='mobdie'){ burstColor(m.x,m.y,m.z,m.burn?0x777777:MOB_COLOR[m.mtype],20); if(!m.burn) audio.mobdie(); } break;
     case 'tp': [P.x,P.y,P.z]=[m.x,m.y,m.z]; P.vx=P.vy=P.vz=0; break;
     case 'kick': intentionalClose=true; kickReason=String(m.reason||'Disconnected').slice(0,120); showToast('Disconnected: '+kickReason); break;
   }
@@ -1002,15 +1006,41 @@ function setMpStatus(on,msg){
 }
 document.getElementById('invite').onclick=()=>{ try{ navigator.clipboard.writeText(location.origin); showToast('Invite link copied'); }catch(e){ showToast(location.origin); } };
 document.getElementById('reco').onclick=()=>location.reload();
-let intentionalClose=false, kickReason='', pendingPassword='';
+let intentionalClose=false, kickReason='', pendingPassword='', pendingToken='';
+/* optional accounts: a session token per server, kept only in this browser */
+const tokKey=a=>'vr_tok:'+baseUrl(a);
+const getTok=a=>{ try{ return localStorage.getItem(tokKey(a))||''; }catch(e){ return ''; } };
+const setTok=(a,t)=>{ try{ if(t) localStorage.setItem(tokKey(a),t); else localStorage.removeItem(tokKey(a)); }catch(e){} };
+function authModal(addr,world,password,note){
+  let mode='login', u, p, msg;
+  const submit=async()=>{
+    msg.textContent=''; const name=u.value.trim(), pw=p.value; if(!name||!pw){ msg.textContent='Enter a username and password'; return; }
+    try{
+      const r=await fetch(baseUrl(addr)+'/api/auth/'+mode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,password:pw})}); const j=await r.json().catch(()=>({}));
+      if(!r.ok){ msg.textContent=j.error||('Failed ('+r.status+')'); return; }
+      setTok(addr,j.token); try{ localStorage.setItem('voxel_nick',j.name); nickEl.value=j.name; }catch(e){} closeModal(true); launch(addr,world,password);
+    }catch(e){ msg.textContent='Could not reach the server'; }
+  };
+  openModal({title:'Log in to play',render:b=>{
+    if(note){ const n=document.createElement('p'); n.textContent=note; n.style.cssText='margin:0 0 10px;opacity:.8;font-size:13px'; b.append(n); }
+    const tabs=document.createElement('div'); tabs.style.cssText='display:flex;gap:8px;margin-bottom:12px';
+    const mk=(k,t)=>{ const x=document.createElement('button'); x.type='button'; x.textContent=t; x.className=k===mode?'':'ghost'; x.onclick=()=>{ mode=k; for(const [kk,bb] of tb) bb.className=kk===mode?'':'ghost'; go.textContent=mode==='login'?'Log in':'Create account'; p.autocomplete=mode==='login'?'current-password':'new-password'; }; return x; };
+    const tb=[['login',mk('login','Log in')],['register',mk('register','Create account')]]; for(const [,x] of tb) tabs.append(x);
+    const field=(ph,type,ac)=>{ const i=document.createElement('input'); i.type=type; i.placeholder=ph; i.autocomplete=ac; i.maxLength=type==='password'?128:16; i.style.cssText='width:100%;margin-bottom:8px'; i.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter') submit(); }; return i; };
+    u=field('Username','text','username'); p=field('Password (8+ characters)','password','current-password'); msg=document.createElement('p'); msg.style.cssText='color:#fb7185;min-height:1.2em;margin:4px 0'; msg.setAttribute('role','alert');
+    const go=document.createElement('button'); go.type='button'; go.textContent='Log in'; go.className='primary'; go.style.width='100%'; go.onclick=submit;
+    b.append(tabs,u,p,msg,go);
+  },actions:[{label:'Cancel'}]});
+}
 function connectServer(url,name){
   return new Promise(res=>{
     let done=false, sock; try{ sock=new WebSocket(url); }catch(e){ return res(false); }
     const fin=v=>{ if(done) return; done=true; clearTimeout(to); if(!v){ try{sock.close();}catch(e){} } res(v); };
     const to=setTimeout(()=>fin(false),5000);
-    sock.onopen=()=>sock.send(JSON.stringify({t:'hello',name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,v:2}));
+    let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(JSON.stringify({t:'hello',name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow,v:2})); };
+    sock.onopen=()=>{ helloT=setTimeout(()=>sendHello(undefined),1500); }; // servers with bot protection send a challenge first; older/unprotected servers do not
     sock.binaryType='arraybuffer';
-    sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data!=='string'){ handleBinary(ev.data); return; } let m; try{ m=JSON.parse(ev.data); }catch(e){ return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
+    sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data!=='string'){ handleBinary(ev.data); return; } let m; try{ m=JSON.parse(ev.data); }catch(e){ return; } if(m.t==='challenge'){ sendHello(solvePow(String(m.nonce),Math.min(22,m.bits|0||16))); return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
     sock.onerror=()=>fin(false);
     sock.onclose=()=>{ if(ws===sock){ ws=null; handleDisconnect(); } fin(false); };
   });
@@ -1033,7 +1063,7 @@ async function handleDisconnect(){
 }
 function updateOthers(dt){
   const t=tNow(), nowMs=performance.now();
-  for(const o of others.values()){ const m=o.mesh, k=Math.min(1,dt*12), ox=m.position.x, oz=m.position.z; m.visible=nowMs-o.seen<2500; if(!m.visible) continue;
+  for(const o of others.values()){ const m=o.mesh, k=Math.min(1,dt*12), ox=m.position.x, oz=m.position.z; m.visible=nowMs-o.seen<2500&&!(o.hiddenUntil&&nowMs<o.hiddenUntil); if(!m.visible) continue;
     m.position.x+=(o.x-m.position.x)*k; m.position.y+=(o.y-m.position.y)*k; m.position.z+=(o.z-m.position.z)*k;
     const sp=Math.hypot(m.position.x-ox,m.position.z-oz)/Math.max(dt,1e-3); o.sp=(o.sp||0)+(sp-(o.sp||0))*Math.min(1,dt*8);
     let dy=o.yaw+Math.PI-m.rotation.y; dy=Math.atan2(Math.sin(dy),Math.cos(dy)); m.rotation.y+=dy*Math.min(1,dt*14);
@@ -1096,7 +1126,12 @@ let modalOpen=false;
 const lobbyVis=createLobby({THREE,scene});
 /** Walk into a lobby portal (or /lobby): remember where to go, then reload for a clean slate and auto-join there. */
 function travel(m){ try{ sessionStorage.setItem('voxel_autojoin',JSON.stringify({addr:mpAddr,world:m.world,pw:pendingPassword||''})); }catch(e){} showToast('Entering '+(m.name||m.world)+'...'); intentionalClose=true; saveDirty=true; try{ writeSave(); }catch(e){} setTimeout(()=>location.reload(),250); }
-const arena=createArena({THREE,scene,camera,P,canvas,mode:()=>MODE,myId:()=>myId,send:o=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); },sfx:(...a)=>sfx(...a),inGame:()=>started&&mp,canPlay:()=>started&&locked()&&!chatOpen&&!modalOpen,flashHurt:()=>{ const h=document.getElementById('hurt'); h.style.opacity=1; setTimeout(()=>h.style.opacity=0,120); }});
+const arena=createArena({THREE,scene,camera,P,canvas,mode:()=>MODE,myId:()=>myId,send:o=>{ if(ws&&ws.readyState===1) ws.send(JSON.stringify(o)); },sfx:(...a)=>sfx(...a),other:id=>others.get(id),blockAt:(x,y,z)=>getB(Math.floor(x),Math.floor(y),Math.floor(z)),matKind:id=>matOf(id),
+    impactFx:(x,y,z,nx,ny,nz,bid,dist)=>{ const k=matOf(bid), col=BLOCK_COLOR[bid]||0x888888, ox=x+nx*.05, oy=y+ny*.05, oz=z+nz*.05; audio.impact(k,dist);
+      if(dist>70) return; if(k==='stone'||k==='metal'){ fx.spark(ox,oy,oz,0xffe2a0,k==='metal'?9:6,2.6); fx.dust(ox,oy,oz,3,col); fx.debris(ox,oy,oz,col,3); }
+      else if(k==='glass'){ fx.spark(ox,oy,oz,0xdff4ff,8,2.4); fx.debris(ox,oy,oz,0xbfe3ff,6); }
+      else if(k==='wood'){ fx.debris(ox,oy,oz,col,5); fx.dust(ox,oy,oz,3,col); }
+      else { fx.dust(ox,oy,oz,6,col); fx.debris(ox,oy,oz,col,3); } },blood:(x,y,z,dx,dy,dz,n,g)=>{ if(cfg.blood!==false) fx.blood(x,y,z,dx,dy,dz,n,g); },death:o=>audio.death(o),fleshOwn:h=>audio.flesh(0,h),gun:(...a)=>audio.gun(...a),reloadSnd:(...a)=>audio.reload(...a),dry:()=>audio.dry(),hitmark:(...a)=>audio.hitmark(...a),inGame:()=>started&&mp,canPlay:()=>started&&locked()&&!chatOpen&&!modalOpen,flashHurt:()=>{ const h=document.getElementById('hurt'); h.style.opacity=1; setTimeout(()=>h.style.opacity=0,120); }});
 window.__arena=arena; const inArena=()=>mp&&arena.active();
 /** gun-only modes (everything FPS except Bed Wars / Tower Defence): no block outline, held block, hotbar, mining or block raycast. Derived from the mode every frame so it is right from the very first frame. */
 function fpsOnly(){ return inArena()&&arena.pvp()&&!arena.builds(); }
@@ -1278,11 +1313,12 @@ const wsBase=a=>/^wss?:\/\//.test(a)?a.replace(/\/+$/,''):baseUrl(a).replace(/^h
 const wsUrl=(a,w)=>wsBase(a)+'/ws/'+encodeURIComponent(w||'main');
 async function launch(addr,world,password){
   if(!started&&addr){
-    pendingPassword=password||''; kickReason='';
+    pendingPassword=password||''; pendingToken=getTok(addr); kickReason='';
     showLoad('Connecting to server...',15); $('mperr').textContent='';
     const ok=await connectServer(wsUrl(addr,world),nickShown());
     if(!ok){
       loadEl.style.opacity=0; intentionalClose=false;
+      if(/log ?in|session expired|registered account/i.test(kickReason)){ if(/expired/i.test(kickReason)) setTok(addr,''); authModal(addr,world,password,kickReason); return false; }
       if(/password/i.test(kickReason)){ promptModal(password?'Wrong password':'Password required','This server is private. Enter the join password:','password',pw=>{ if(pw) launch(addr,world,pw); }); return false; }
       $('mperr').textContent=kickReason?('Could not join: '+kickReason):'Could not connect to '+addr; showToast(kickReason||'Could not connect to server'); return false; }
     mpAddr=addr; mpWorld=world||'main';
@@ -1399,9 +1435,14 @@ document.addEventListener('pointerlockchange',()=>{
   if(!fallback&&!needClick&&!locked()&&!invOpen&&!modalOpen&&started&&!S.dead){ openMenu('main'); mouseL=false; }
 });
 let drag=null; const realLock=()=>document.pointerLockElement===canvas, clampM=v=>Math.max(-120,Math.min(120,v||0));
-function look(dx,dy){ swayX=Math.max(-.12,Math.min(.12,swayX-dx*.0012)); swayY=Math.max(-.08,Math.min(.08,swayY-dy*.0012)); const sn=.0022*cfg.sens; P.yaw-=dx*sn; P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-dy*sn*(cfg.inv?-1:1))); }
+function look(dx,dy){ swayX=Math.max(-.12,Math.min(.12,swayX-dx*.0012)); swayY=Math.max(-.08,Math.min(.08,swayY-dy*.0012)); const sn=.0022*cfg.sens*arena.sensK(); P.yaw-=dx*sn; P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-dy*sn*(cfg.inv?-1:1))); }
+// No pointer lock (embedded browsers, remote desktops): steer by cursor position instead - hold the cursor off-centre to turn, centre it to stop. Dragging still works too.
+let steer=null; const steerOn=()=>fallback&&started&&!IS_TOUCH&&!realLock()&&!paused&&!invOpen&&!modalOpen&&!chatOpen&&!drag;
+function steerLook(dt){ if(!steer||!steerOn()) return; const dz=.2, f=v=>Math.abs(v)<dz?0:Math.sign(v)*Math.pow((Math.abs(v)-dz)/(1-dz),1.5), z=arena.sensK(); P.yaw-=f(steer.x)*dt*2.4*cfg.sens*z; P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch-f(steer.y)*dt*1.7*cfg.sens*z*(cfg.inv?-1:1))); }
+addEventListener('mouseleave',()=>{ steer=null; }); document.addEventListener('mouseleave',()=>{ steer=null; });
 addEventListener('mousemove',e=>{
   if(realLock()){ look(clampM(e.movementX),clampM(e.movementY)); return; }
+  steer={x:(e.clientX/innerWidth-.5)*2,y:(e.clientY/innerHeight-.5)*2};
   if(drag&&locked()){ const dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag.x=e.clientX; drag.y=e.clientY; drag.moved+=Math.abs(dx)+Math.abs(dy); look(dx*1.4,dy*1.4); }
 });
 canvas.addEventListener('mousedown',e=>{
@@ -1544,10 +1585,13 @@ function updateSky(dt){
   sunCol.set(night?0x7f9bff:0xfff1d6); if(!night) sunCol.lerp(tmpC.set(0xffa860),dusk);
   sun.color.copy(sunCol);
   sun.intensity=(night?.7*(1-k):4.4*smooth(-.02,.22,elev)+.15)*(1-.8*wk);
-  const sr=[0,32,48,64][cfg.shadows]||64, step=Math.max(1,(sr*2)/sun.shadow.mapSize.x*8);
-  const tx=Math.round(P.x/step)*step, ty=Math.round(P.y/step)*step, tz=Math.round(P.z/step)*step;
-  sun.target.position.set(tx,ty,tz); sun.position.set(tx+ld.x*130,ty+Math.max(ld.y,.12)*130,tz+ld.z*130); sun.target.updateMatrixWorld();
-  const key=((ld.x*50)|0)+','+((ld.y*50)|0)+','+tx+','+tz; if(key!==lastSunKey){ lastSunKey=key; shadowDirty=true; }
+  // Shadow camera is snapped to whole shadow-map TEXELS in light space (not world blocks) so shadow edges/acne do not swim or flicker black while moving or turning.
+  const sr=[0,32,48,64][cfg.shadows]||64, texel=(sr*2)/sun.shadow.mapSize.x;
+  shL.set(ld.x,Math.max(ld.y,.12),ld.z).normalize(); shR.crossVectors(SH_UP,shL).normalize(); shU.crossVectors(shL,shR);
+  const pd=v=>P.x*v.x+P.y*v.y+P.z*v.z, sa=Math.round(pd(shR)/texel)*texel, sb=Math.round(pd(shU)/texel)*texel, sc=Math.round(pd(shL)/4)*4;
+  shT.set(0,0,0).addScaledVector(shR,sa).addScaledVector(shU,sb).addScaledVector(shL,sc);
+  sun.target.position.copy(shT); sun.position.copy(shT).addScaledVector(shL,130); sun.target.updateMatrixWorld();
+  const key=((ld.x*50)|0)+','+((ld.y*50)|0)+','+sa.toFixed(3)+','+sb.toFixed(3)+','+sc; if(key!==lastSunKey){ lastSunKey=key; shadowDirty=true; }
   lightU.uNight.value=1-k; sunElev=elev;
   sunSpr.position.copy(camera.position).addScaledVector(dir,700); moonSpr.position.copy(camera.position).addScaledVector(dir,-700);
   sunSpr.material.opacity=smooth(-.2,.05,elev)*(1-wk*.9); moonSpr.material.opacity=(1-smooth(-.1,.15,elev))*(1-wk*.8);
@@ -1574,12 +1618,13 @@ function findSpawn(){
 if(save?.pos){ [P.x,P.y,P.z]=save.pos; P.yaw=save.yaw||0; P.pitch=save.pitch||0; }
 const SCHEMA={
   world:[['time','Time of day','sel',[['cycle','Day / night cycle'],['day','Always day'],['night','Always night'],['dusk','Always sunset']]],['day','Day length (seconds)','rng',60,1200,30],['rd','Render distance (chunks)','rng',3,14,1],['fly','Flight speed','rng',.5,3,.1]],
-  video:[['shadows','Shadow quality','sel',[[0,'Off'],[1,'Low'],[2,'Medium'],[3,'High']]],['fov','Field of view','rng',50,110,1],['bright','Brightness','rng',.6,1.8,.05],['scale','Render scale','rng',.5,1.5,.05],['fog','Fog distance','rng',.4,1,.05],['curve','Curved horizon','sel',[[0,'Off'],[0.0002,'Soft'],[0.0006,'Planet']]],['round','Rounded blocks','sel',[[0,'Off'],[1,'Soft'],[2,'Pillow']]],['bump','Texture relief','rng',0,3,.1],['clouds','Clouds','chk'],['bloom','Bloom & HDR glow','chk'],['ao','Ambient occlusion (GTAO)','chk'],['cine','Cinematic: light shafts, grade, fringing (heavy GPU)','chk'],['adaptive','Auto-lower quality when slow','chk'],['vig','Vignette','chk']],
+  video:[['shadows','Shadow quality','sel',[[0,'Off'],[1,'Low'],[2,'Medium'],[3,'High']]],['fov','Field of view','rng',50,110,1],['bright','Brightness','rng',.6,1.8,.05],['scale','Render scale','rng',.5,1.5,.05],['fog','Fog distance','rng',.4,1,.05],['curve','Curved horizon','sel',[[0,'Off'],[0.0002,'Soft'],[0.0006,'Planet']]],['round','Rounded blocks','sel',[[0,'Off'],[1,'Soft'],[2,'Pillow']]],['bump','Texture relief','rng',0,3,.1],['clouds','Clouds','chk'],['blood','Blood effects','chk'],['bloom','Bloom & HDR glow','chk'],['ao','Ambient occlusion (GTAO)','chk'],['cine','Cinematic: light shafts, grade, fringing (heavy GPU)','chk'],['adaptive','Auto-lower quality when slow','chk'],['vig','Vignette','chk']],
   audio:[['vol','Master volume','rng',0,1,.05],['volMusic','Music volume','rng',0,1,.05],['volSfx','Effects volume','rng',0,1,.05],['volAmb','Ambience volume','rng',0,1,.05],['musicMode','Music','sel',[['game','Game music'],['real','Real music (Music page)'],['off','Off']]]],
   ctrl:[['sens','Mouse sensitivity','rng',.2,3,.05],['inv','Invert Y axis','chk'],['debug','Show debug info','chk'],['bob','Camera bobbing & hand animation','chk']],
   ui:[['ui_crosshair','Crosshair','chk'],['ui_hotbar','Hotbar','chk'],['ui_vitals','Health, air & coins','chk'],['ui_chat','Chat','chk'],['ui_prompt','Target name & hints','chk'],['minimap','Minimap','chk'],['coords','Coordinates & compass','chk'],['hints','Tutorial tips','chk'],['weather','Dynamic weather (singleplayer)','chk']]
 };
-let drs=1, drsT=0, drsLast=0, drsEma=16.7, drsSlow=0, drsFast=0, drsCalm=0; // adaptive resolution multiplier (0.55..1) + effect ladder
+let drs=1, drsT=0, drsLast=0, drsEma=16.7, drsSlow=0, drsFast=0, drsCalm=0; // capped30: the display/browser only presents ~30 fps (embedded browsers, some remote desktops, battery savers) - detected below so the governor stops chasing 60 fps by stripping effects
+let capped30=(()=>{ try{ return localStorage.getItem('voxel_cap30')==='1'; }catch(e){ return false; } })(), capHits=0, uncap=0; // adaptive resolution multiplier (0.55..1) + effect ladder
 const SHED=[['ao',v=>v?false:null,'ambient occlusion'],['cine',v=>v?false:null,'cinematic effects'],['bloom',v=>v?false:null,'bloom'],['shadows',v=>v>1?v-1:null,'shadow quality'],['rd',v=>v>5?v-1:null,'render distance'],['clouds',v=>v?false:null,'clouds'],['shadows',v=>v>0?0:null,'shadows'],['rd',v=>v>4?v-1:null,'render distance']];
 function shedOne(now){
   for(const [k,f,label] of SHED){ const n=f(cfg[k]); if(n===null||n===undefined) continue;
@@ -1592,16 +1637,24 @@ function restoreOne(now){ // plenty of headroom for a long time: give one lowere
     autoStack.splice(i,1); cfg[e.k]=e.v; lastRestore={k:e.k,v:e.v,n:e.n,at:now}; saveAuto(); drsFast=drsCalm=0; drsT=now; drsEma=20; applyCfg(); return true; }
   return false;
 }
-let lastRestore=null;
+let lastRestore=null, drsQuietUntil=0;
+// A page the browser throttles (hidden tab, unfocused or occluded pane, embedded browser in the background) delivers a few frames per second. That says nothing
+// about the GPU, so it must never lower quality (and must never be saved as 'this device is slow').
+const drsQuiet=()=>{ drsQuietUntil=performance.now()+5000; drsEma=20; drsSlow=drsFast=drsCalm=0; };
+addEventListener('blur',drsQuiet); addEventListener('focus',drsQuiet); document.addEventListener('visibilitychange',drsQuiet);
 function stepDRS(now){
-  const dt=now-drsLast; drsLast=now; if(cfg.adaptive===false){ if(drs!==1){ drs=1; window.__drs=1; applyCfg(); } return; } if(dt>1500||dt<=0||document.hidden||now-drsT<1500) return; drsEma+=(dt-drsEma)*.08;
-  if(drsEma>30){ drsSlow++; drsFast=0; drsCalm=0; } else if(drsEma<19){ drsFast++; drsSlow=0; drsCalm++; } else drsSlow=drsFast=0;
+  const dt=now-drsLast; drsLast=now; if(cfg.adaptive===false){ if(drs!==1){ drs=1; window.__drs=1; applyCfg(); } return; } if(dt>1500||dt<=0||document.hidden||now-drsT<1500) return; if(now<drsQuietUntil||!document.hasFocus()){ drsEma=20; drsSlow=drsFast=0; return; } drsEma+=(dt-drsEma)*.08;
+  // frames stuck at ~33 ms even after we cut resolution and effects = the display is capped at 30 fps, not the GPU: stop degrading
+  if(!capped30){ if(drs<=.72&&autoStack.length>=1&&drsEma>31.5&&drsEma<35.5){ if(++capHits>120){ capped30=true; capHits=0; try{ localStorage.setItem('voxel_cap30','1'); }catch(e){} showToast('Display looks limited to 30 fps - restoring visual quality'); } } else capHits=Math.max(0,capHits-1); }
+  else if(drsEma<22){ if(++uncap>600){ capped30=false; uncap=0; try{ localStorage.removeItem('voxel_cap30'); }catch(e){} } } else uncap=0;
+  const slowAt=capped30?41:30, fastAt=capped30?37:19;
+  if(drsEma>slowAt){ drsSlow++; drsFast=0; drsCalm=0; } else if(drsEma<fastAt){ drsFast++; drsSlow=0; drsCalm++; } else drsSlow=drsFast=0;
   if(drsSlow>20&&drs<=.72){ // resolution already low and still slow: shed an effect
     if(lastRestore&&now-lastRestore.at<90000){ autoBlocked.push(lastRestore.k+':'+lastRestore.v); lastRestore=null; } // the thing we just gave back was too much: don't try again
     if(shedOne(now)) return;
   }
   let nd=drs; if(drsSlow>20) nd=Math.max(.55,drs*.88); else if(drsFast>240) nd=Math.min(1,drs*1.08);
-  if(nd>=.999&&drs>=.999&&drsCalm>3600&&autoStack.length&&restoreOne(now)) return; // ~1 min of smooth play at full resolution
+  if(nd>=.999&&drs>=.999&&drsCalm>(capped30?1800:3600)&&autoStack.length&&restoreOne(now)) return; // ~1 min of smooth play at full resolution
   if(Math.abs(nd-drs)>.02){ drs=nd; drsSlow=drsFast=0; drsT=now; drsEma=20; window.__drs=drs; renderer.setPixelRatio(Math.min(devicePixelRatio,IS_TOUCH?1.5:2)*cfg.scale*drs); renderer.setSize(innerWidth,innerHeight); if(composer){ composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth,innerHeight); } }
 }
 function applyCfg(){
@@ -1705,7 +1758,7 @@ XYZ ${P.x.toFixed(1)} ${P.y.toFixed(1)} ${P.z.toFixed(1)} - ${MODE}${mp?' @ '+(m
 }
 function loop(now){
   requestAnimationFrame(loop); const tf0=performance.now(); stepDRS(tf0); bigMap.tick(Math.min(.1,(tf0-(window.__lastBM||tf0))/1000)); window.__lastBM=tf0; lifeFx(Math.min(.1,(tf0-(window.__lastAm||tf0))/1000),tf0/1000); window.__lastAm=tf0; lobbyVis.frame(tf0/1000,Math.min(.1,(tf0-(window.__lastLb||tf0))/1000)); window.__lastLb=tf0; waterU.uTime.value=tf0/1000; stepFluid(Math.min(.1,(tf0-(window.__lastFluid||tf0))/1000)); processRemesh(); window.__lastFluid=tf0; arena.frame(Math.min(.1,(tf0-(window.__lastArena||tf0))/1000)); window.__lastArena=tf0;
-  const dt=Math.min(.05,(now-last)/1000); last=now; frame++;
+  const dt=Math.min(.05,(now-last)/1000); last=now; frame++; steerLook(dt);
   fpsT+=dt; fpsN++; if(fpsT>.5){ fps=Math.round(fpsN/fpsT); fpsT=0; fpsN=0; }
   updateChunks(!P.ready);
   const pc=chunks.get(ck(Math.floor(P.x/CS),Math.floor(P.z/CS)));
@@ -1715,9 +1768,9 @@ function loop(now){
     const sprint=!!(keys.ShiftLeft||keys.ShiftRight)&&(keys.KeyW);
     P.yaw+=((keys.ArrowLeft?1:0)-(keys.ArrowRight?1:0))*dt*2.2; P.pitch=Math.max(-1.55,Math.min(1.55,P.pitch+((keys.ArrowUp?1:0)-(keys.ArrowDown?1:0))*dt*2.2));
     vyBefore=P.vy; const n=Math.ceil(dt/.015); for(let i=0;i<n;i++) stepPlayer(dt/n,sprint);
-    if(P.onGround&&!wasGround&&vyBefore<-6){ landDip=Math.min(.4,-vyBefore*.014); landFx=-vyBefore; if(vyBefore<-9) sfx(90,.12,'sine',.1); } wasGround=P.onGround;
+    if(P.onGround&&!wasGround&&vyBefore<-6){ landDip=Math.min(.4,-vyBefore*.014); landFx=-vyBefore; audio.land(-vyBefore,matOf(getB(Math.floor(P.x),Math.floor(P.y-.1),Math.floor(P.z)))); } wasGround=P.onGround;
     if(P.y<-30){ P.y=CH; P.vy=0; }
-    camera.fov+= ((cfg.fov+(sprint?9:0))-camera.fov)*Math.min(1,dt*8); camera.updateProjectionMatrix();
+    { const zk=arena.zoomK(); camera.fov+= ((cfg.fov*zk+(sprint&&zk>.99?9:0))-camera.fov)*Math.min(1,dt*10); } camera.updateProjectionMatrix();
     survivalTick(dt,isWater(getB(Math.floor(P.x),Math.floor(P.y+1.62),Math.floor(P.z))),isWater(getB(Math.floor(P.x),Math.floor(P.y+.3),Math.floor(P.z))));
   }
   camera.position.set(P.x,P.y+1.62,P.z); camera.rotation.set(P.pitch,P.yaw,0);

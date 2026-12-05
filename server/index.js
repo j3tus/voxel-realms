@@ -19,10 +19,13 @@ import { BotDirector, BOT_MODES } from './bots.js';
 import { computeCapacity, readMetrics, roomLoad } from './capacity.js';
 import { planAutoRooms, fitCustomGame, MODE_TITLE, ROOM_MODES } from './rooms.js';
 import { parseGame, HelloMsg } from './protocol.js';
+import { createAuth } from './auth.js';
+import { createBotGuard, MODES as GUARD_MODES } from './botguard.js';
 
 const PORT = +process.env.PORT || 8080, HOST = process.env.HOST || '0.0.0.0', VERSION = '1.0.0';
 const MAX_PER_IP = +process.env.MAX_PER_IP || 4;
-const { config, newToken } = loadConfig();
+const MAX_WORLD_PLAYERS = Math.max(16, Math.min(5000, +process.env.MAX_WORLD_PLAYERS || 500)); // per-world player cap (was a hard 64). Binary state frames are interest-managed, so big worlds scale.
+const { config, newToken, newBypass } = loadConfig();
 const startedAt = Date.now();
 
 /* ---------------- logging + live event stream ---------------- */
@@ -105,7 +108,7 @@ function createRoom({ mode, name, players, bots, skill, source = 'player', owner
   let id = forcedId; if (!id || worlds.has(id)) do { id = (source === 'auto' ? 'r' : source === 'admin' ? 'a' : 'g') + Math.random().toString(36).slice(2, 6); } while (worlds.has(id));
   const sk = ['easy', 'normal', 'hard'].includes(skill) ? skill : config.bots.skill, n = nextRoomNum(mode);
   const title = name || (source === 'player' ? `${owner.name}'s ${MODE_TITLE[mode]}` : `${MODE_TITLE[mode]} #${n}`);
-  const w = openWorld({ id, name: title, seed: Math.floor(Math.random() * 1e9), type: mode === 'royale' ? 'normal' : 'flat', mode, dayLength: 420, economy: false, mobs: ['zombies', 'raid', 'td'].includes(mode), hostile: true,
+  const w = openWorld({ id, name: title, seed: Math.floor(Math.random() * 1e9), type: mode === 'royale' ? 'normal' : 'sky', mode, dayLength: 420, economy: false, mobs: ['zombies', 'raid', 'td'].includes(mode), hostile: true,
     maxPlayers: fit.players, private: source === 'player' && !pub, ephemeral: true, owner: owner?.uid, bots: fit.bots, botsFixed: true, botSkill: sk, pinned, room: { n, source, cap: fit.players } });
   log('info', `room ${id} "${title}" (${mode}, ${fit.players} slots, ${fit.bots} bots, ${source}) opened`);
   return { id, name: w.meta.name, bots: fit.bots, players: fit.players, trimmed: fit.trimmed, public: !w.meta.private };
@@ -185,9 +188,25 @@ function adminAuth(req, reply) {
 }
 const admin = { preHandler: (req, reply, done) => { if (!adminAuth(req, reply)) return; if (req.method !== 'GET') { const b = req.body && typeof req.body === 'object' ? JSON.stringify(req.body, (k, v) => /pass|token/i.test(k) ? '***' : v) : ''; audit(req, req.method + ' ' + req.url.split('?')[0], b); } done(); }, config: { rateLimit: { max: 240, timeWindow: '1 minute' } } };
 
+/* ---------------- bot protection ---------------- */
+const guard = createBotGuard(() => ({ ...config.botGuard, ...(GUARD_MODES.includes(process.env.VR_BOT_PROTECTION) ? { mode: process.env.VR_BOT_PROTECTION } : {}), ...(process.env.VR_BOT_BYPASS_SECRET ? { secret: process.env.VR_BOT_BYPASS_SECRET } : {}) }));
+
+/* ---------------- accounts (optional) ---------------- */
+const auth = createAuth(DATA_DIR);
+const authCors = reply => reply.header('Access-Control-Allow-Origin', '*').header('Access-Control-Allow-Headers', 'Content-Type').header('Access-Control-Allow-Methods', 'POST, OPTIONS').header('Cache-Control', 'no-store');
+const Cred = z.object({ name: z.string().max(40), password: z.string().max(200) });
+const authRoute = (handler) => async (req, reply) => { authCors(reply); try { return await handler(req, reply); } catch (e) { if (e && e.code && e.code >= 400 && e.code < 600) { reply.code(e.code); return { error: e.message }; } if (e && e.name === 'ZodError') { reply.code(400); return { error: 'Bad request' }; } throw e; } };
+app.options('/api/auth/:a', async (req, reply) => { authCors(reply); return reply.code(204).send(); });
+app.post('/api/auth/register', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, authRoute(async (req, reply) => {
+  if (!config.auth.registration) { reply.code(403); return { error: 'This server is not accepting new accounts' }; }
+  const b = Cred.parse(req.body || {}); return auth.register(b.name, b.password, req.ip);
+}));
+app.post('/api/auth/login', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, authRoute(async (req) => { const b = Cred.parse(req.body || {}); return auth.login(b.name, b.password, req.ip); }));
+app.post('/api/auth/logout', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, authRoute(async (req) => { auth.logout(z.object({ token: z.string().max(100) }).parse(req.body || {}).token); return { ok: true }; }));
+
 /* ---------------- public API ---------------- */
 const lanAddrs = () => Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address + ':' + PORT);
-const publicInfo = () => ({ name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].map(w => w.info()), lan: lanAddrs() });
+const publicInfo = () => ({ name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, auth: { mode: config.auth.mode, registration: !!config.auth.registration }, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].map(w => w.info()), lan: lanAddrs() });
 const cors = (reply) => reply.header('Access-Control-Allow-Origin', '*').header('Cache-Control', 'no-store');
 app.get('/api/info', (req, reply) => { cors(reply); return publicInfo(); });
 app.get('/info', (req, reply) => { cors(reply); return publicInfo(); }); // legacy
@@ -200,12 +219,18 @@ app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.en
   if (!world) { ws.close(4004, 'no such world'); return; }
   if ((perIp.get(ip) || 0) >= MAX_PER_IP) { ws.close(4029, 'too many connections'); return; }
   perIp.set(ip, (perIp.get(ip) || 0) + 1);
-  let player = null, bad = 0; const helloTimer = setTimeout(() => ws.close(4001, 'hello timeout'), 8000);
+  const ch = guard.challenge(); if (ch) ws.send(JSON.stringify(ch)); // proof-of-work handshake (see botguard.js)
+  let player = null, bad = 0, tracker = null; const helloTimer = setTimeout(() => ws.close(4001, 'hello timeout'), 8000);
   ws.on('message', raw => {
     netInBytes += raw.length;
     if (!player) {
       let h; try { h = HelloMsg.parse(JSON.parse(raw)); } catch { if (++bad > 2) ws.close(4002, 'bad hello'); return; }
-      const uid = (h.uid || '').replace(/[^\w-]/g, '').slice(0, 40);
+      const gv = guard.verify(ch, h);
+      if (!gv.ok) { log('warn', `bot guard: ${gv.why} from ${ip}${guard.cfg().mode === 'enforce' ? ' - refused' : ' (log mode, allowed)'}`); if (guard.cfg().mode === 'enforce') { ws.send(JSON.stringify({ t: 'kick', reason: 'Automated clients are not allowed here (' + gv.why + ')' })); ws.close(4008, 'bot guard'); return; } }
+      const acct = h.token ? auth.verify(h.token) : null;
+      if (config.auth.mode === 'accounts' && !acct) { ws.send(JSON.stringify({ t: 'kick', reason: h.token ? 'Session expired - please log in again' : 'This server requires you to log in' })); ws.close(4003, 'login'); return; }
+      if (!acct && auth.reserved(h.name)) { ws.send(JSON.stringify({ t: 'kick', reason: 'That name belongs to a registered account - log in, or choose another name' })); ws.close(4003, 'reserved'); return; }
+      const uid = acct ? acct.uid : (h.uid || '').replace(/[^\w-]/g, '').slice(0, 40); if (acct) h.name = acct.name;
       if (config.password && !(h.password && crypto.timingSafeEqual(crypto.createHash('sha256').update(h.password).digest(), crypto.createHash('sha256').update(config.password).digest()))) { ws.send(JSON.stringify({ t: 'kick', reason: 'password required' })); ws.close(4003, 'password'); return; }
       const nm = (h.name || '').toLowerCase();
       if (config.bans.ips.includes(ip) || (uid && config.bans.uids.includes(uid)) || config.bans.names.includes(nm)) { ws.send(JSON.stringify({ t: 'kick', reason: 'You are banned from this server' })); ws.close(4003, 'banned'); return; }
@@ -213,9 +238,12 @@ app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.en
       if (config.maintenance.on && !isOp) { ws.send(JSON.stringify({ t: 'kick', reason: config.maintenance.msg })); ws.close(4003, 'maintenance'); return; }
       if (config.allowlist.on && !isOp && !config.allowlist.names.includes(nm)) { ws.send(JSON.stringify({ t: 'kick', reason: 'You are not on the allowlist' })); ws.close(4003, 'allowlist'); return; }
       if (world.players.size >= world.meta.maxPlayers) { ws.send(JSON.stringify({ t: 'kick', reason: 'World is full' })); ws.close(4005, 'full'); return; }
-      clearTimeout(helloTimer); player = world.join(ws, { ...h, uid }, ip); player.op = config.ops.includes(uid) && !!uid; return;
+      clearTimeout(helloTimer);
+      if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(JSON.stringify({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } } // one live session per account
+      player = world.join(ws, { ...h, uid }, ip); player.op = config.ops.includes(uid) && !!uid; if (!gv.bypass && !player.op && guard.cfg().mode !== 'off') tracker = guard.tracker(); return;
     }
     const m = parseGame(raw); if (!m) { if (++bad > 20) ws.close(4002, 'protocol violations'); return; }
+    if (tracker) { const r = tracker.msg(m); if (r) { guard.stats.flagged++; log('warn', `bot guard: ${player.name} (${ip}): ${r.flag}`); if (r.kick && guard.cfg().mode === 'enforce') { guard.stats.kicked++; try { ws.send(JSON.stringify({ t: 'kick', reason: 'Automated behaviour detected (' + r.flag + ')' })); } catch { /* closed */ } ws.close(4008, 'bot guard'); return; } } }
     try { world.handle(player, m); } catch (e) { log('error', 'handler: ' + e.message); }
   });
   ws.on('close', () => { clearTimeout(helloTimer); perIp.set(ip, Math.max(0, (perIp.get(ip) || 1) - 1)); if (player) world.leave(player); });
@@ -227,7 +255,7 @@ setInterval(() => { for (const w of worlds.values()) for (const p of w.players.v
 /* ---------------- admin API ---------------- */
 function statusObj() {
   const mem = process.memoryUsage(), ws = [...worlds.values()].map(w => w.stats()), tick = ws.reduce((a, w) => Math.max(a, w.tickMs), 0);
-  return { loopLagMs: +Math.max(0, lag.mean / 1e6 - 10).toFixed(2), loopLagP99: +Math.max(0, lag.percentile(99) / 1e6 - 10).toFixed(1), maintenance: !!config.maintenance.on, capacity: capacityJson(), uptime: Math.floor((Date.now() - startedAt) / 1000), rss: mem.rss, heap: mem.heapUsed, tickMs: tick, tps: +Math.min(20, 1000 / Math.max(50, tick * 1)).toFixed(1), worlds: ws, players: ws.reduce((a, w) => a + w.humans, 0), bots: ws.reduce((a, w) => a + w.liveBots, 0), version: VERSION, chunkPool: chunkPool?.stats() || null, wasm: wasmActive, node: process.version, cpu: rates.cpu, netInBps: rates.inBps, netOutBps: rates.outBps, load: os.loadavg()[0], cores: os.cpus().length, freeMem: os.freemem(), totalMem: os.totalmem(), platform: process.platform };
+  return { botGuard: { mode: guard.cfg().mode, ...guard.stats }, loopLagMs: +Math.max(0, lag.mean / 1e6 - 10).toFixed(2), loopLagP99: +Math.max(0, lag.percentile(99) / 1e6 - 10).toFixed(1), maintenance: !!config.maintenance.on, capacity: capacityJson(), uptime: Math.floor((Date.now() - startedAt) / 1000), rss: mem.rss, heap: mem.heapUsed, tickMs: tick, tps: +Math.min(20, 1000 / Math.max(50, tick * 1)).toFixed(1), worlds: ws, players: ws.reduce((a, w) => a + w.humans, 0), bots: ws.reduce((a, w) => a + w.liveBots, 0), version: VERSION, chunkPool: chunkPool?.stats() || null, wasm: wasmActive, node: process.version, cpu: rates.cpu, netInBps: rates.inBps, netOutBps: rates.outBps, load: os.loadavg()[0], cores: os.cpus().length, freeMem: os.freemem(), totalMem: os.totalmem(), platform: process.platform };
 }
 const allPlayers = () => [...worlds.values()].flatMap(w => [...w.players.values()].map(p => ({ id: p.id, world: w.meta.id, mode: w.meta.mode, name: p.name, uid: p.uid, ip: p.ip, x: +p.x.toFixed(1), y: +p.y.toFixed(1), z: +p.z.toFixed(1), op: p.op, muted: config.mutes.includes(p.name.toLowerCase()), rtt: p.rtt || 0, coins: w.wallet(p).coins, earned: w.wallet(p).earned, spent: w.wallet(p).spent, inv: w.survival() ? w.inv(p) : null, joined: p.joined, skin: p.skin })));
 const findPlayer = id => { for (const w of worlds.values()) { const p = w.players.get(+id); if (p) return [w, p]; } return [null, null]; };
@@ -268,7 +296,7 @@ app.delete('/api/admin/bans', admin, async (req) => { const { kind, value } = z.
 
 const WorldBody = z.object({
   name: z.string().min(1).max(32), seed: z.union([z.number().int(), z.string().max(40)]).optional(), type: z.enum(['normal', 'flat', 'mountains', 'islands']).default('normal'),
-  mode: z.enum(['creative', 'survival', 'pvp', 'tdm', 'gungame', 'zombies', 'royale', 'ctf', 'hide', 'snd', 'bedwars', 'raid', 'td', 'parkour', 'spleef', 'lobby']).default('creative'), dayLength: z.number().int().min(60).max(3600).default(420), economy: z.boolean().default(false), mobs: z.boolean().default(true), hostile: z.boolean().default(true), maxPlayers: z.number().int().min(1).max(64).default(16),
+  mode: z.enum(['creative', 'survival', 'pvp', 'tdm', 'gungame', 'zombies', 'royale', 'ctf', 'hide', 'snd', 'bedwars', 'raid', 'td', 'parkour', 'spleef', 'lobby']).default('creative'), dayLength: z.number().int().min(60).max(3600).default(420), economy: z.boolean().default(false), mobs: z.boolean().default(true), hostile: z.boolean().default(true), maxPlayers: z.number().int().min(1).max(MAX_WORLD_PLAYERS).default(16),
 });
 /** Per-world switch: does this world get a portal in the lobby? (Servers choose which games they offer.) */
 app.patch('/api/admin/worlds/:id/portal', admin, async (req, reply) => {
@@ -286,6 +314,15 @@ app.post('/api/admin/hub', admin, async (req) => {
   syncConfigWorlds(); log('info', `game hub set up: ${made.join(', ') || 'nothing new'}`); return { ok: true, created: made };
 });
 /* ---- capacity, bots and rooms (admin) ---- */
+app.get('/api/admin/botguard', admin, async () => ({ mode: guard.cfg().mode, bits: guard.cfg().bits, envOverride: !!process.env.VR_BOT_PROTECTION, ...guard.stats }));
+app.patch('/api/admin/botguard', admin, async (req) => { const b = z.object({ mode: z.enum(['off', 'log', 'enforce']).optional(), bits: z.number().int().min(8).max(22).optional() }).parse(req.body || {}); Object.assign(config.botGuard, b); saveConfig(config); log('info', 'bot guard settings: ' + JSON.stringify(b)); return { mode: guard.cfg().mode, bits: guard.cfg().bits }; });
+app.get('/api/admin/botguard/secret', admin, async () => ({ secret: config.botGuard.secret, hint: 'Developer bypass: send hello.bypass = HMAC-SHA256(secret, "vr-bypass:" + challenge.nonce) as hex. Keep this private.' }));
+app.post('/api/admin/botguard/rotate', admin, async () => { config.botGuard.secret = crypto.randomBytes(24).toString('hex'); saveConfig(config); log('warn', 'bot guard bypass secret rotated'); return { secret: config.botGuard.secret }; });
+app.get('/api/admin/auth', admin, async () => ({ ...config.auth, accounts: auth.count(), joinPassword: !!config.password }));
+app.patch('/api/admin/auth', admin, async (req) => { const b = z.object({ mode: z.enum(['open', 'accounts']).optional(), registration: z.boolean().optional() }).parse(req.body || {}); Object.assign(config.auth, b); saveConfig(config); log('info', 'auth settings: ' + JSON.stringify(config.auth)); return { ...config.auth, accounts: auth.count() }; });
+app.get('/api/admin/accounts', admin, async () => auth.list());
+app.delete('/api/admin/accounts/:name', admin, async (req, reply) => { if (!auth.remove(req.params.name)) { reply.code(404); return { error: 'No such account' }; } return { ok: true }; });
+app.post('/api/admin/accounts/:name/password', admin, async (req, reply) => { const b = z.object({ password: z.string().min(8).max(128) }).parse(req.body || {}); if (!(await auth.setPassword(req.params.name, b.password))) { reply.code(404); return { error: 'No such account' }; } return { ok: true }; });
 app.get('/api/admin/capacity', admin, async () => capacityJson());
 app.get('/api/admin/bots', admin, async () => ({ ...config.bots, capDensity: capacity().botDensity, total: [...worlds.values()].reduce((a, w) => a + w.botCount(), 0) }));
 app.patch('/api/admin/bots', admin, async (req) => {
@@ -432,7 +469,7 @@ app.get('/admin', async (req, reply) => reply.redirect('/admin/'));
 /* ---------------- lifecycle ---------------- */
 let closing = false;
 async function shutdown(sig) {
-  if (closing) return; closing = true; log('info', `${sig} received - saving worlds`);
+  if (closing) return; closing = true; try { auth.flush(); } catch { /* ignore */ } log('info', `${sig} received - saving worlds`);
   for (const w of worlds.values()) { for (const p of w.players.values()) { w.send(p, { t: 'kick', reason: 'Server restarting' }); } try { persist(w); compact(w); w.journal?.close(); } catch (e) { console.error(e); } }
   setTimeout(() => process.exit(0), 8000).unref(); // never hang on a stuck connection: the worlds are already saved
   try { adminSrv?.closeAllConnections?.(); adminSrv?.close(); } catch { /* already closed */ }
@@ -449,5 +486,6 @@ if (ADMIN_PORT) {
   await new Promise((resolve, reject) => { adminSrv.once('error', reject); adminSrv.listen(ADMIN_PORT, ADMIN_HOST, resolve); });
 }
 console.log(`\n  Voxel Realms server v${VERSION}\n  Game:  http://localhost:${PORT}\n  Admin: ${ADMIN_PORT ? `http://${ADMIN_HOST}:${ADMIN_PORT}/admin/ (own port; not on the game port)` : `http://localhost:${PORT}/admin/`}\n  Data:  ${DATA_DIR}`);
+if (newBypass) console.log(`\n  *** BOT-PROTECTION BYPASS SECRET (developers only, shown once; also in data/config.json): ${newBypass}\n`);
 if (newToken) console.log(`\n  *** ADMIN TOKEN (shown once - store it safely): ${newToken}\n`);
 else if (process.env.ADMIN_PASSWORD || process.env.ADMIN_TOKEN) console.log('  Admin password taken from the environment.');

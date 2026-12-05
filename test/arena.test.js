@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { GameWorld } from '../server/world.js';
-import { WEAPONS } from '../shared/weapons.js';
+import { WEAPONS, MAX_HP } from '../shared/weapons.js';
 
 const hooks = { log() {}, event() {}, motd: () => '', save() {} };
 const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); }, close() {}, terminate() {} }; };
@@ -20,27 +20,27 @@ describe('gun arena (server authoritative)', () => {
   });
   it('rifle hit damages only the target, headshots hurt more, walls block shots', () => {
     const { w, mk } = arena(); const a = mk('A'), b = mk('B'); tickFor(w, 9);
-    const { cx, cz, gy } = w.mg; a.p.x = cx - 5.5; a.p.y = gy; a.p.z = cz + 3.5; b.p.x = cx - 1.5; b.p.y = gy; b.p.z = cz + 3.5;
+    const { cx, cz, gy } = w.mg; a.p.x = cx - 5.5; a.p.y = gy + 40; a.p.z = cz + 3.5; b.p.x = cx - 1.5; b.p.y = gy + 40; b.p.z = cz + 3.5;
     w.handle(a.p, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 });
-    expect(b.p.mg.hp).toBeLessThan(20); expect(a.p.mg.hp).toBe(20); expect(last(a.ws, 'hitmark')).toBeTruthy();
+    expect(b.p.mg.hp).toBeLessThan(MAX_HP); expect(a.p.mg.hp).toBe(MAX_HP); expect(last(a.ws, 'hitmark')).toBeTruthy();
     // wall between shooter and target
-    const hp = b.p.mg.hp; w.setBlock(cx - 3, gy + 1, cz + 3, 3); w.p = null; a.p.mg.lastShot = 0;
+    const hp = b.p.mg.hp; w.setBlock(cx - 3, gy + 41, cz + 3, 3); w.p = null; a.p.mg.lastShot = 0;
     w.handle(a.p, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(b.p.mg.hp).toBe(hp);
   });
   it('enforces fire rate and ammo, and kills score and respawn', () => {
     const { w, mk } = arena(); const a = mk('A'), b = mk('B'); tickFor(w, 9);
-    const { cx, cz, gy } = w.mg; a.p.x = cx - 5.5; a.p.y = gy; a.p.z = cz + 3.5; b.p.x = cx - 1.5; b.p.y = gy; b.p.z = cz + 3.5;
+    const { cx, cz, gy } = w.mg; a.p.x = cx - 5.5; a.p.y = gy + 40; a.p.z = cz + 3.5; b.p.x = cx - 1.5; b.p.y = gy + 40; b.p.z = cz + 3.5;
     w.handle(a.p, { t: 'shoot', w: 3, dx: 1, dy: 0, dz: 0 }); const afterOne = b.p.mg.hp;
     w.handle(a.p, { t: 'shoot', w: 3, dx: 1, dy: 0, dz: 0 }); expect(b.p.mg.hp).toBe(afterOne); // sniper cooldown 1.4s
     expect(a.p.mg.ammo[3]).toBe(WEAPONS[3].mag - 1);
     for (let i = 0; i < 4 && b.p.mg.alive; i++) { a.p.mg.lastShot = 0; w.handle(a.p, { t: 'shoot', w: 3, dx: 1, dy: 0, dz: 0 }); }
-    expect(b.p.mg.alive).toBe(false); expect(a.p.mg.kills).toBe(1); b.p.mg.respawnAt = Date.now() - 1; tickFor(w, 1); expect(b.p.mg.alive).toBe(true); expect(b.p.mg.hp).toBe(20);
+    expect(b.p.mg.alive).toBe(false); expect(a.p.mg.kills).toBe(1); b.p.mg.respawnAt = Date.now() - 1; tickFor(w, 1); expect(b.p.mg.alive).toBe(true); expect(b.p.mg.hp).toBe(MAX_HP);
   });
   it('rejects shots from dead players and bogus directions', () => {
     const { w, mk } = arena(); const a = mk('A'), b = mk('B'); tickFor(w, 9); a.p.mg.alive = false;
     w.handle(a.p, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(a.p.mg.ammo[1]).toBe(WEAPONS[1].mag);
     a.p.mg.alive = true; w.handle(a.p, { t: 'shoot', w: 1, dx: 'x', dy: 0, dz: 0 }); w.handle(a.p, { t: 'shoot', w: 1, dx: 0, dy: 0, dz: 0 }); w.handle(a.p, { t: 'shoot', w: 99, dx: 1, dy: 0, dz: 0 });
-    expect(a.p.mg.ammo[1]).toBe(WEAPONS[1].mag); expect(b.p.mg.hp).toBe(20);
+    expect(a.p.mg.ammo[1]).toBe(WEAPONS[1].mag); expect(b.p.mg.hp).toBe(MAX_HP);
   });
   it('blocks cannot be built or broken in the gun arena', () => {
     const { w, mk } = arena(); const a = mk('A'); a.p.x = w.mg.cx; a.p.y = w.mg.gy; a.p.z = w.mg.cz + 3;
@@ -73,7 +73,7 @@ describe('team deathmatch', () => {
     mates[0].p.x = cx - 6.5; mates[0].p.y = gy; mates[0].p.z = cz + 3.5; mates[1].p.x = cx - 2.5; mates[1].p.y = gy; mates[1].p.z = cz + 3.5; foe.p.x = cx + 8.5; foe.p.y = gy; foe.p.z = cz + 3.5;
     for (let x = -8; x <= 10; x++) for (let y = 0; y < 3; y++) w.setBlock(cx + x, gy + y, cz + 3, 0); // clear the firing lane of arena cover; this test is about friendly fire, not line of sight
     mates[0].p.mg.lastShot = 0; w.handle(mates[0].p, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); // teammate is in front, enemy behind him
-    expect(mates[1].p.mg.hp).toBe(20); expect(foe.p.mg.hp).toBeLessThan(20);
+    expect(mates[1].p.mg.hp).toBe(MAX_HP); expect(foe.p.mg.hp).toBeLessThan(MAX_HP);
   });
   it('team score is the sum of kills and the first team to the goal wins, rewarding all teammates', () => {
     const { w, a, b, c } = setup(); const all = [a, b, c], red = all.filter(x => x.p.mg.team === 0);
@@ -86,7 +86,7 @@ describe('team deathmatch', () => {
 describe('gun game', () => {
   it('forces the ladder weapon, levels up on a kill with a refill, and a kill with the last weapon wins', () => {
     const { w, mk } = arena('gungame'); const a = mk('A'), b = mk('B'); tickFor(w, 9); const { cx, cz, gy } = w.mg;
-    a.p.x = cx - 5.5; a.p.y = gy; a.p.z = cz + 3.5; b.p.x = cx - 1.5; b.p.y = gy; b.p.z = cz + 3.5;
+    a.p.x = cx - 5.5; a.p.y = gy + 40; a.p.z = cz + 3.5; b.p.x = cx - 1.5; b.p.y = gy + 40; b.p.z = cz + 3.5;
     w.handle(a.p, { t: 'shoot', w: 3, dx: 1, dy: 0, dz: 0 }); // asks for sniper, but level 0 = pistol
     expect(a.p.mg.ammo[0]).toBe(WEAPONS[0].mag - 1); expect(a.p.mg.ammo[3]).toBe(WEAPONS[3].mag);
     expect(last(a.ws, 'hp').gw).toBe(0);

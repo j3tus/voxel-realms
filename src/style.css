@@ -538,3 +538,19 @@ body.nohud #nowplaying{opacity:.0;pointer-events:none}
 #mp-list{display:flex;flex-direction:column;gap:6px;max-height:34vh;overflow:auto}.mp-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line)}.mp-row.on{border-color:rgba(94,234,212,.5);box-shadow:var(--glow)}
 .mp-t{flex:1;min-width:0;display:flex;flex-direction:column}.mp-t b{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mp-t span{font-size:12px;color:var(--mut)}.mp-play{margin:0;padding:6px 12px;font-size:12px}.mp-x{margin:0;padding:5px 9px;font-size:12px}.mp-empty{padding:14px;text-align:center;color:var(--mut)}.mp-err{margin-top:8px;color:var(--bad);font-size:12.5px}
 @media (max-width:760px){#nowplaying{bottom:calc(10px + env(safe-area-inset-bottom));max-width:70vw}#ytcard{bottom:70px}}
+
+/* ---- responsive menu: scale with window HEIGHT as well as width, so nothing overflows or clips (desktop, paused menu, short windows) ---- */
+@media (min-width:701px){
+  #menu .shell{max-height:calc(100dvh - 24px);scrollbar-width:thin}
+  #menu .logo{font-size:clamp(34px,7vh,68px)}
+  #menu .logo small{font-size:clamp(10px,1.5vh,15px);margin-top:clamp(2px,.7vh,8px)}
+  #menu .menu-list{gap:clamp(2px,.5vh,6px);margin:clamp(10px,2.2vh,30px) 0 clamp(8px,1.5vh,18px)}
+  #menu .mi{padding:clamp(7px,1.45vh,15px) 18px;font-size:clamp(16px,2.2vh,23px)}
+  #menu .mi.primary{padding:clamp(9px,1.7vh,17px) 18px}
+  #menu.paused .logo br{display:none}
+  #menu.paused .logo small{margin-top:clamp(4px,1vh,10px)}
+}
+@media (min-width:701px) and (max-height:620px){
+  #menu .playercard,#menu .foot{display:none}
+  #menu .shell{padding-top:16px;padding-bottom:16px}
+}
