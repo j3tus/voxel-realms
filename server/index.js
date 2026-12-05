@@ -22,7 +22,7 @@ import { parseGame, HelloMsg } from './protocol.js';
 import { createAuth } from './auth.js';
 import { createBotGuard, MODES as GUARD_MODES } from './botguard.js';
 
-const PORT = +process.env.PORT || 8080, HOST = process.env.HOST || '0.0.0.0', VERSION = '1.0.0';
+const PORT = +process.env.PORT || 8080, HOST = process.env.HOST || '0.0.0.0', VERSION = '1.1.0';
 const MAX_PER_IP = +process.env.MAX_PER_IP || 4;
 const MAX_WORLD_PLAYERS = Math.max(16, Math.min(5000, +process.env.MAX_WORLD_PLAYERS || 500)); // per-world player cap (was a hard 64). Binary state frames are interest-managed, so big worlds scale.
 const { config, newToken, newBypass } = loadConfig();

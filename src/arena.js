@@ -92,28 +92,96 @@ export function createArena(ctx) {
     }
   }
 
-  // simple first-person gun
-  const gun = new THREE.Group();
-  const mat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: .5, metalness: .7 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(.07, .09, .42), mat); body.position.set(0, 0, -.1);
-  const barrel = new THREE.Mesh(new THREE.BoxGeometry(.035, .035, .3), mat); barrel.position.set(0, .02, -.4);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(.06, .14, .07), mat); grip.position.set(0, -.1, .02); grip.rotation.x = .25;
-  gun.add(body, barrel, grip); gun.position.set(.28, -.26, -.5); gun.visible = false; camera.add(gun);
+  /* ---- first-person viewmodel: detailed weapons + animated arms ---- */
+  const gun = new THREE.Group(); gun.visible = false; camera.add(gun); gun.position.set(.28, -.26, -.5);
   if (!camera.parent) scene.add(camera);
-  const flashMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0 });
-  const flash = new THREE.Mesh(new THREE.SphereGeometry(.06, 8, 6), flashMat); flash.position.set(0, .02, -.58); gun.add(flash);
-  // per-weapon viewmodels (rebuilt when the selected weapon changes)
-  const dark = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: .6, metalness: .5 }), wood = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: .8 }), lens = new THREE.MeshStandardMaterial({ color: 0x6aa8ff, roughness: .1, metalness: .2, emissive: 0x112244 });
-  const part = (wd, h, d, x, y, z, m = mat, rx = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(wd, h, d), m); b.position.set(x, y, z); b.rotation.x = rx; gun.add(b); };
-  let builtFor = -1;
+  const cvTex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  const brushed = cvTex(128, 128, (x, w, h) => { x.fillStyle = '#9a9ea6'; x.fillRect(0, 0, w, h); for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '0,0,0'},${Math.random() * .12})`; x.fillRect(0, Math.random() * h, w, 1); } });
+  const stipple = cvTex(64, 64, (x, w, h) => { x.fillStyle = '#8c8f95'; x.fillRect(0, 0, w, h); for (let i = 0; i < 420; i++) { x.fillStyle = `rgba(0,0,0,${.15 + Math.random() * .3})`; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); } });
+  const grain = cvTex(128, 64, (x, w, h) => { x.fillStyle = '#b08256'; x.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${Math.random() < .5 ? '60,30,10' : '240,200,150'},${Math.random() * .18})`; x.fillRect(0, Math.random() * h, w, 1 + Math.random() * 2); } });
+  const M = (c, r, m, map) => new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m, map: map || null });
+  const gunMetal = M(0x40444b, .36, .85, brushed), blued = M(0x1a1c21, .3, .9, brushed), polymer = M(0x2b2e33, .8, .05, stipple), wood = M(0x7a5230, .7, 0, grain), white = M(0xf2f2f2, .5, 0), brass = M(0xb08a3a, .35, .9);
+  const redLens = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2020, emissiveIntensity: 1.2, roughness: .2 }), glass = new THREE.MeshStandardMaterial({ color: 0x4a74a8, emissive: 0x16304f, roughness: .05, metalness: .4, transparent: true, opacity: .85 });
+  const sleeveM = M(0x3a4636, .9, 0, stipple), gloveM = M(0x17181b, .65, .1, stipple), cuffM = M(0x222a20, .9, 0);
+  const flashMat = new THREE.MeshBasicMaterial({ map: cvTex(64, 64, (x, w, h) => { const g = x.createRadialGradient(32, 32, 1, 32, 32, 30); g.addColorStop(0, 'rgba(255,255,230,1)'); g.addColorStop(.25, 'rgba(255,214,120,.95)'); g.addColorStop(1, 'rgba(255,120,30,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); x.strokeStyle = 'rgba(255,230,160,.9)'; x.lineWidth = 3; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + .2; x.beginPath(); x.moveTo(32, 32); x.lineTo(32 + Math.cos(a) * 31, 32 + Math.sin(a) * 31); x.stroke(); } }), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  const flash = new THREE.Mesh(new THREE.PlaneGeometry(.34, .34), flashMat); flash.renderOrder = 10;
+  const wg = new THREE.Group(); gun.add(wg); // the weapon itself (rebuilt on weapon change); arms live on `gun` so they persist
+  const bx = (w, h, d, x, y, z, m, parent = wg, rx = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); b.rotation.x = rx; parent.add(b); return b; };
+  const cy = (r, len, x, y, z, m, parent = wg, r2 = r) => { const b = new THREE.Mesh(new THREE.CylinderGeometry(r2, r, len, 14), m); b.rotation.x = Math.PI / 2; b.position.set(x, y, z); parent.add(b); return b; };
+  const sub = (x, y, z) => { const g = new THREE.Group(); g.position.set(x, y, z); wg.add(g); return g; };
+  let spec = null, builtFor = -1;
   function buildGun(i) {
-    if (i === builtFor) return; builtFor = i; for (const c of [...gun.children]) if (c !== flash) { gun.remove(c); c.geometry.dispose(); }
-    const id = WEAPONS[i].id; let muzzle;
-    if (id === 'pistol') { part(.045, .07, .2, 0, 0, -.12); part(.04, .05, .16, 0, .045, -.12, dark); part(.045, .11, .05, 0, -.08, -.04, wood, .2); muzzle = -.25; }
-    else if (id === 'rifle') { part(.06, .085, .34, 0, 0, -.15); part(.03, .03, .28, 0, .01, -.43, dark); part(.05, .13, .05, 0, -.1, -.1, dark, .15); part(.05, .07, .2, 0, -.01, .12, wood); part(.02, .035, .02, 0, .06, -.54, dark); part(.04, .025, .05, 0, .06, -.05, dark); muzzle = -.62; }
-    else if (id === 'shotgun') { part(.055, .075, .3, 0, 0, -.1); part(.035, .035, .55, 0, .015, -.5, dark); part(.045, .05, .18, 0, -.05, -.42, wood); part(.055, .08, .22, 0, -.015, .14, wood); muzzle = -.8; }
-    else { part(.05, .07, .4, 0, 0, -.1); part(.025, .025, .7, 0, .01, -.6, dark); part(.04, .04, .22, 0, .07, -.15, dark); part(.03, .03, .01, 0, .07, -.27, lens); part(.05, .09, .25, 0, -.01, .2, wood); part(.04, .1, .045, 0, -.09, 0, dark, .1); muzzle = -.98; }
-    flash.position.set(0, .02, muzzle);
+    if (i === builtFor) return; if (builtFor >= 0) st.equip = 1; builtFor = i;
+    for (const c of [...wg.children]) { wg.remove(c); c.traverse(n => { if (n.geometry) n.geometry.dispose(); }); }
+    const id = WEAPONS[i].id; let mag = null, pump = null, bolt = null, muzzle, gripR, gripL, magPt;
+    if (id === 'pistol') {
+      bx(.044, .05, .21, 0, .032, -.11, blued); for (let k = 0; k < 5; k++) bx(.046, .046, .006, 0, .034, -.015 - k * .012, gunMetal); bx(.03, .004, .06, .0, .058, -.1, M(0x050505, .9, 0)); // slide, serrations, ejection port
+      bx(.04, .028, .2, 0, -.005, -.105, polymer); bx(.042, .11, .062, 0, -.065, .0, polymer, wg, .22); bx(.03, .008, .07, 0, -.04, -.075, polymer); bx(.03, .03, .008, 0, -.052, -.108, polymer); bx(.008, .024, .01, 0, -.036, -.058, gunMetal); // frame, grip, trigger guard, trigger
+      cy(.0105, .03, 0, .034, -.222, gunMetal); bx(.006, .014, .008, 0, .062, -.205, white); bx(.006, .01, .008, -.012, .062, -.012, white); bx(.006, .01, .008, .012, .062, -.012, white); bx(.012, .004, .09, 0, .0, -.13, gunMetal); // sights, rail
+      mag = sub(0, -.062, .006); mag.rotation.x = .22; bx(.036, .09, .05, 0, -.01, 0, blued, mag); bx(.04, .012, .056, 0, -.062, 0, polymer, mag); muzzle = -.245; gripR = [0, -.06, .012]; gripL = [-.012, -.09, .034]; magPt = [0, -.2, .02];
+    } else if (id === 'rifle') {
+      bx(.058, .066, .3, 0, .022, -.1, blued); bx(.056, .052, .22, 0, -.034, -.06, gunMetal); bx(.06, .02, .04, 0, .0, -.2, polymer); bx(.064, .068, .3, 0, .01, -.4, polymer); bx(.03, .012, .32, 0, .052, -.4, gunMetal); for (let k = 0; k < 8; k++) bx(.03, .008, .012, 0, .06, -.27 - k * .04, gunMetal); // receivers, handguard, rail + teeth
+      bx(.05, .012, .26, 0, -.028, -.4, gunMetal); cy(.009, .16, 0, .014, -.62, blued); cy(.014, .055, 0, .014, -.7, gunMetal); for (let k = 0; k < 3; k++) cy(.016, .008, 0, .014, -.69 - k * .012, blued); bx(.008, .04, .008, 0, .07, -.62, blued); bx(.02, .006, .02, 0, .046, -.62, blued); // barrel, brake, front sight
+      bx(.05, .008, .09, 0, .066, -.12, gunMetal); bx(.042, .052, .07, 0, .092, -.12, blued); bx(.032, .034, .004, 0, .094, -.158, redLens); bx(.04, .046, .004, 0, .092, -.082, glass); // red-dot optic on its mount
+      bx(.05, .088, .2, 0, -.008, .18, polymer); cy(.016, .14, 0, .02, .1, gunMetal); bx(.052, .012, .06, 0, -.056, .27, polymer); bx(.044, .1, .06, 0, -.095, .045, polymer, wg, .3); bx(.03, .008, .07, 0, -.06, -.025, polymer); bx(.008, .022, .01, 0, -.04, -.005, gunMetal); bx(.05, .012, .03, 0, .06, .02, gunMetal); // stock, grip, trigger, charging handle
+      mag = sub(0, -.05, -.1); mag.rotation.x = -.1; bx(.042, .1, .062, 0, -.05, 0, blued, mag); bx(.042, .06, .062, 0, -.12, -.014, blued, mag, -.2); bx(.046, .01, .066, 0, -.0, 0, gunMetal, mag); muzzle = -.73; gripR = [0, -.092, .05]; gripL = [0, -.05, -.42]; magPt = [0, -.24, -.08];
+    } else if (id === 'shotgun') {
+      bx(.058, .07, .26, 0, 0, -.05, blued); bx(.04, .012, .1, 0, .04, -.1, gunMetal); cy(.014, .56, 0, .02, -.45, blued); cy(.013, .46, 0, -.016, -.4, gunMetal); cy(.016, .02, 0, -.016, -.64, gunMetal); // receiver, barrel, magazine tube
+      pump = sub(0, -.014, -.38); bx(.056, .05, .17, 0, 0, 0, wood, pump); for (let k = 0; k < 5; k++) bx(.058, .008, .01, 0, -.027, -.06 + k * .03, polymer, pump);
+      bx(.05, .1, .26, 0, -.012, .2, wood, wg, -.07); bx(.054, .11, .02, 0, -.02, .33, polymer, wg, -.07); bx(.042, .09, .05, 0, -.068, .06, wood, wg, .25); bx(.02, .008, .08, 0, -.04, -.01, polymer); bx(.008, .02, .01, 0, -.03, .0, gunMetal); // stock, butt pad, grip
+      bx(.006, .012, .006, 0, .036, -.73, white); bx(.014, .03, .12, 0, .045, -.03, gunMetal); bx(.04, .02, .05, 0, -.045, -.05, polymer); // bead, ejection port, loading gate
+      muzzle = -.75; gripR = [0, -.066, .065]; gripL = [0, -.012, -.38]; magPt = [0, -.12, -.1];
+    } else {
+      bx(.052, .075, .3, 0, 0, -.05, blued); bx(.058, .02, .1, 0, .045, -.05, gunMetal); cy(.015, .6, 0, .014, -.62, gunMetal); cy(.022, .075, 0, .014, -.94, blued); for (let k = 0; k < 3; k++) bx(.048, .004, .014, 0, .014, -.92 - k * .02, M(0x050505, .9, 0)); // receiver, barrel, muzzle brake
+      bx(.056, .058, .32, 0, -.008, -.4, polymer); bx(.012, .012, .2, -.028, -.05, -.5, gunMetal); bx(.012, .012, .2, .028, -.05, -.5, gunMetal); // handguard, folded bipod
+      cy(.026, .26, 0, .088, -.06, blued); cy(.036, .07, 0, .088, -.22, blued, wg, .033); cy(.031, .06, 0, .088, .1, blued); cy(.019, .004, 0, .088, -.256, glass); bx(.02, .026, .02, 0, .12, -.06, gunMetal); bx(.026, .04, .016, 0, .055, -.12, gunMetal); bx(.026, .04, .016, 0, .055, .0, gunMetal); // scope, rings
+      bolt = sub(0, .018, .035); bx(.018, .018, .09, 0, 0, 0, gunMetal, bolt); bx(.07, .012, .014, .04, 0, .03, gunMetal, bolt); const kn = new THREE.Mesh(new THREE.SphereGeometry(.017, 10, 8), polymer); kn.position.set(.078, 0, .03); bolt.add(kn); // bolt handle + knob
+      bx(.054, .1, .32, 0, -.02, .22, polymer, wg, -.05); bx(.05, .04, .18, 0, .04, .2, polymer); bx(.044, .1, .06, 0, -.092, .07, polymer, wg, .3); bx(.008, .022, .01, 0, -.04, .02, gunMetal);
+      mag = sub(0, -.06, -.04); bx(.04, .08, .1, 0, -.02, 0, blued, mag); muzzle = -.98; gripR = [0, -.078, .075]; gripL = [0, -.03, -.42]; magPt = [0, -.2, -.04];
+    }
+    wg.add(flash); flash.position.set(0, .016, muzzle);
+    spec = { sightY: { pistol: .066, rifle: .094, shotgun: .042, sniper: .088 }[id], mag, pump, bolt, gripR, gripL, magPt, magY: mag ? mag.position.y : 0, pumpZ: pump ? pump.position.z : 0, boltZ: bolt ? bolt.position.z : 0, id };
+  }
+  // arms: shoulder -> elbow -> hand, two sleeve segments plus a gloved hand, re-aimed every frame so they follow the weapon
+  const Zv = new THREE.Vector3(0, 0, 1), vA = new THREE.Vector3(), vB = new THREE.Vector3(), vD = new THREE.Vector3();
+  const segs = [];
+  const mkArm = () => { const up = new THREE.Mesh(new THREE.BoxGeometry(.095, .095, 1), sleeveM), fo = new THREE.Mesh(new THREE.BoxGeometry(.085, .085, 1), sleeveM), cuff = new THREE.Mesh(new THREE.BoxGeometry(.09, .09, .03), cuffM), hand = new THREE.Mesh(new THREE.BoxGeometry(.078, .066, .12), gloveM), thumb = new THREE.Mesh(new THREE.BoxGeometry(.03, .03, .07), gloveM); for (const m of [up, fo, cuff, hand, thumb]) { gun.add(m); m.frustumCulled = false; } segs.push(up, fo, cuff, hand, thumb); return { up, fo, cuff, hand, thumb, elbowSide: 0 }; };
+  const armR = mkArm(), armL = mkArm(); armR.elbowSide = .09; armL.elbowSide = -.09;
+  const seg = (m, a, b, len) => { vD.subVectors(b, a); const l = vD.length() || 1e-3; m.position.copy(a).addScaledVector(vD, .5); m.quaternion.setFromUnitVectors(Zv, vD.multiplyScalar(1 / l)); if (len) m.scale.z = l; return l; };
+  function poseArm(arm, shoulder, hand, roll) {
+    vA.set(shoulder[0], shoulder[1], shoulder[2]); vB.set(hand[0], hand[1], hand[2]);
+    const el = new THREE.Vector3().addVectors(vA, vB).multiplyScalar(.5); el.y -= .07; el.x += arm.elbowSide; el.z += .04;
+    seg(arm.up, vA, el, true); seg(arm.fo, el, vB, true); const fd = new THREE.Vector3().subVectors(vB, el).normalize();
+    arm.cuff.position.copy(vB).addScaledVector(fd, -.075); arm.cuff.quaternion.setFromUnitVectors(Zv, fd);
+    arm.hand.position.copy(vB).addScaledVector(fd, .0); arm.hand.quaternion.setFromUnitVectors(Zv, fd); arm.hand.rotateZ(roll || 0);
+    arm.thumb.position.copy(vB).add(new THREE.Vector3(-Math.sign(arm.elbowSide) * .03, .04, -.02)); arm.thumb.quaternion.copy(arm.hand.quaternion);
+  }
+  const SH_R = [.2, -.46, .62], SH_L = [-.3, -.5, .6];
+  const L3 = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+  /** per-frame viewmodel animation: bob, sway, sprint/ADS poses, equip, recoil, weapon cycling, and the reload sequence with a magazine swap */
+  const vm = { bobT: 0, lyaw: 0, lpit: 0, sx: 0, sy: 0, cyc: 0 };
+  function animateViewmodel(dt) {
+    if (!spec) return; const P = ctx.P, kk = Math.min(1, dt * 14), speed = Math.hypot(P.vx || 0, P.vz || 0), moving = P.onGround && speed > 1, amp = moving ? Math.min(1, speed / 5) : 0, now = performance.now();
+    vm.bobT += dt * (speed * 1.5 + .6); let dyaw = P.yaw - vm.lyaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw)); const dpit = P.pitch - vm.lpit; vm.lyaw = P.yaw; vm.lpit = P.pitch;
+    vm.sx += (Math.max(-.06, Math.min(.06, -dyaw * 1.6)) - vm.sx) * Math.min(1, dt * 9); vm.sy += (Math.max(-.05, Math.min(.05, -dpit * 1.6)) - vm.sy) * Math.min(1, dt * 9);
+    st.vk = Math.max(0, (st.vk || 0) - dt * 11); st.equip = Math.max(0, (st.equip || 0) - dt * 3.6); vm.cyc = Math.max(0, vm.cyc - dt * 2.2);
+    const reloadMs = st.reloadMs || 2000, rp = now < st.reloadUntil ? 1 - (st.reloadUntil - now) / reloadMs : -1, sprint = speed > 6.2 && P.onGround && !st.ads && rp < 0, ads = st.ads;
+    const bob = ads ? .15 : 1, tx = (ads ? 0 : sprint ? .16 : .28) + Math.cos(vm.bobT) * .007 * amp * bob + vm.sx, ty = (ads ? -spec.sightY : sprint ? -.33 : -.26) + Math.abs(Math.sin(vm.bobT)) * .012 * amp * bob + vm.sy - st.equip * .3;
+    gun.position.x += (tx - gun.position.x) * kk; gun.position.y += (ty - gun.position.y) * kk; gun.position.z += ((sprint ? -.44 : -.5) + (st.vk || 0) * .06 - gun.position.z) * Math.min(1, dt * 18);
+    let rx = (st.vk || 0) * .1 + st.equip * 1 + (sprint ? -.32 : 0), ry = (sprint ? .6 : 0) + vm.sx * 1.2, rz = (sprint ? -.35 : 0) - vm.sx * 1.6 + Math.sin(vm.bobT) * .006 * amp;
+    let hl = spec.gripL, extraR = 0;
+    if (rp >= 0) { // reload: tilt, left hand to the magazine, old mag drops, new mag rises, slap, return
+      const e = t => t * t * (3 - 2 * t), p = rp, tilt = p < .15 ? e(p / .15) : p > .85 ? 1 - e((p - .85) / .15) : 1; rx += .18 * tilt; rz += (spec.id === 'shotgun' ? -.15 : -.5) * tilt; ry += .18 * tilt;
+      if (spec.id === 'shotgun') { hl = L3(spec.gripL, spec.magPt, tilt); const sh = p > .15 && p < .85 ? Math.sin((p - .15) / .7 * Math.PI * 6) : 0; hl = L3(hl, [0, -.14, -.05], Math.max(0, sh) * .5); }
+      else { hl = p < .22 ? L3(spec.gripL, spec.magPt, e(p / .22)) : p < .7 ? spec.magPt : L3(spec.magPt, spec.gripL, e((p - .7) / .3)); if (spec.mag) { spec.mag.visible = !(p > .3 && p < .5); const drop = p < .3 ? 0 : p < .5 ? 1 : 1 - e((p - .5) / .2); spec.mag.position.y = spec.magY - drop * .25 + (p < .3 ? 0 : 0); if (p > .3 && p < .5) spec.mag.visible = false; } }
+      if (spec.bolt) { const b = p < .12 ? e(p / .12) : p < .2 ? 1 : p < .3 ? 1 - e((p - .2) / .1) * 0 : p > .78 && p < .9 ? 1 : 0; spec.bolt.rotation.z = -b * 1.1; spec.bolt.position.z = spec.boltZ + (p > .8 ? (p < .9 ? (p - .8) * 1.2 : (1 - p) * 1.2) : 0); }
+      extraR = p > .7 && p < .8 ? Math.sin((p - .7) / .1 * Math.PI) * .02 : 0;
+    } else if (spec.mag) { spec.mag.visible = true; spec.mag.position.y = spec.magY; if (spec.bolt) spec.bolt.rotation.z = 0; }
+    if (spec.pump && rp < 0) spec.pump.position.z = spec.pumpZ + Math.sin(Math.min(1, vm.cyc) * Math.PI) * .09;
+    if (spec.bolt && rp < 0) { spec.bolt.position.z = spec.boltZ + Math.sin(Math.min(1, vm.cyc) * Math.PI) * .07; spec.bolt.rotation.z = -Math.sin(Math.min(1, vm.cyc) * Math.PI) * .9; }
+    gun.rotation.x += (rx - gun.rotation.x) * kk; gun.rotation.y += (ry - gun.rotation.y) * kk; gun.rotation.z += (rz - gun.rotation.z) * kk;
+    if (spec.pump) hl = L3(hl, [0, spec.gripL[1], spec.pumpZ + (spec.pump.position.z - spec.pumpZ)], rp < 0 ? 1 : 0);
+    poseArm(armR, SH_R, [spec.gripR[0], spec.gripR[1], spec.gripR[2] + extraR], 0); poseArm(armL, SH_L, hl, .15);
   }
   const scope = el('div', 'position:fixed;inset:0;z-index:5;pointer-events:none;display:none;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 27vh,#000 27.3vh)', document.body);
   el('div', 'position:absolute;left:0;right:0;top:50%;height:1px;background:#000c', scope); el('div', 'position:absolute;top:0;bottom:0;left:50%;width:1px;background:#000c', scope);
@@ -180,7 +248,7 @@ export function createArena(ctx) {
     if (st.ammo[st.w] <= 0) { if (ctx.dry) ctx.dry(); ctx.send({ t: 'reload', w: st.w }); return; }
     st.lastShot = now; st.ammo[st.w]--; const d = new THREE.Vector3(); camera.getWorldDirection(d);
     ctx.send({ t: 'shoot', w: st.w, dx: d.x, dy: d.y, dz: d.z, ads: st.ads });
-    gun.position.z = st.ads ? -.43 : -.38; flashMat.opacity = 1; if (ctx.gun) ctx.gun(wp.id, 0, 0);
+    st.vk = 1; vm.cyc = 1; flash.rotation.z = Math.random() * 6.28; flash.scale.setScalar(.8 + Math.random() * .7); flashMat.opacity = 1; if (ctx.gun) ctx.gun(wp.id, 0, 0);
     // recoil: the view kicks up (and a little sideways), then recovers when you stop firing
     const k = wp.kick || [.01, .005], f = st.ads ? .6 : 1, dp = k[0] * f * (.8 + Math.random() * .4); ctx.P.pitch = Math.min(1.55, ctx.P.pitch + dp); ctx.P.yaw += (Math.random() - .5) * 2 * k[1] * f; st.rec += dp;
   }
@@ -215,7 +283,7 @@ export function createArena(ctx) {
       buildGun(st.w); const wpn = WEAPONS[st.w], kk = Math.min(1, dt * 14);
       if (!st.alive || performance.now() < st.reloadUntil || !pvp()) st.ads = false;
       st.zk += ((st.ads ? 1 / (wpn.zoom || 1.3) : 1) - st.zk) * kk;
-      gun.position.z += (-.5 - gun.position.z) * Math.min(1, dt * 18); gun.position.x += ((st.ads ? 0 : .28) - gun.position.x) * kk; gun.position.y += ((st.ads ? -.2 : -.26) - gun.position.y) * kk;
+      animateViewmodel(dt);
       const scoped = wpn.id === 'sniper' && st.zk < .45; scope.style.display = scoped && gun.visible ? 'block' : 'none'; if (scoped) gun.visible = false;
       if (st.rec > 0) { const r = Math.min(st.rec, dt * (st.down ? .08 : .7)); ctx.P.pitch -= r; st.rec -= r; }
       flashMat.opacity = Math.max(0, flashMat.opacity - dt * 14);
@@ -227,7 +295,7 @@ export function createArena(ctx) {
       switch (m.t) {
         case 'mg': st.mg = m; if (m.state === 'lobby') st.alive = true; break;
         case 'hp': { const hurt = m.hp < st.hp; st.hp = m.hp; st.ammo = m.ammo; st.team = m.team | 0; st.gw = m.gw ?? -1; if (st.gw >= 0) st.w = st.gw; st.alive = m.hp > 0; if (hurt) ctx.flashHurt(); break; }
-        case 'reload': st.reloadUntil = performance.now() + m.ms; if (ctx.reloadSnd) ctx.reloadSnd(m.ms); break;
+        case 'reload': st.reloadMs = m.ms; st.reloadUntil = performance.now() + m.ms; if (ctx.reloadSnd) ctx.reloadSnd(m.ms); break;
         case 'hitmark': if (m.n) showDamageNumber(m.n, m.zone, m.kill); if (ctx.fleshOwn) ctx.fleshOwn(!!m.head); mark.style.opacity = 1; mark.style.borderColor = m.kill ? '#ff4040' : m.head ? '#ffd75e' : '#fff'; setTimeout(() => mark.style.opacity = 0, 140); if (ctx.hitmark) ctx.hitmark(m.head, m.kill); break;
         case 'shot': { if (ctx.blood) for (const h of m.hits || []) ctx.blood(h[0], h[1], h[2], -h[4] * .6, -h[5] * .6 + .2, -h[6] * .6, h[3] === 0 ? 18 : 11); const f = m.from, wpR = (WEAPONS[m.w] || WEAPONS[0]).range, camP = camera.position; for (const to of m.to) { const dx = to[0] - f[0], dy = to[1] - f[1], dz = to[2] - f[2], len = Math.hypot(dx, dy, dz) || 1; if (len >= wpR - .4) continue; if ((m.hits || []).some(h => Math.hypot(h[0] - to[0], h[1] - to[1], h[2] - to[2]) < .35)) continue; impact(to[0], to[1], to[2], dx / len, dy / len, dz / len, Math.hypot(to[0] - camP.x, to[1] - camP.y, to[2] - camP.z)); } }
           if (m.id !== ctx.myId()) { for (const to of m.to) tracer(m.from, to); if (ctx.gun) { const v = new THREE.Vector3(m.from[0], m.from[1], m.from[2]).sub(camera.position), dist = v.length(), rt = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion); ctx.gun(WEAPONS[m.w]?.id || 'rifle', dist, dist > .5 ? v.normalize().dot(rt) * .9 : 0); } } else for (const to of m.to) tracer([m.from[0], m.from[1] - .05, m.from[2]], to); break;

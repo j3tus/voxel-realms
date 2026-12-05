@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { GameWorld } from '../server/world.js';
 import { WEAPONS, MAX_HP } from '../shared/weapons.js';
 
@@ -72,7 +72,7 @@ describe('team deathmatch', () => {
     const mates = [a, b, c].filter(x => x.p.mg.team === 0), foe = [a, b, c].find(x => x.p.mg.team === 1);
     mates[0].p.x = cx - 6.5; mates[0].p.y = gy; mates[0].p.z = cz + 3.5; mates[1].p.x = cx - 2.5; mates[1].p.y = gy; mates[1].p.z = cz + 3.5; foe.p.x = cx + 8.5; foe.p.y = gy; foe.p.z = cz + 3.5;
     for (let x = -8; x <= 10; x++) for (let y = 0; y < 3; y++) w.setBlock(cx + x, gy + y, cz + 3, 0); // clear the firing lane of arena cover; this test is about friendly fire, not line of sight
-    mates[0].p.mg.lastShot = 0; w.handle(mates[0].p, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); // teammate is in front, enemy behind him
+    vi.spyOn(Math, 'random').mockImplementation(() => .5); mates[0].p.mg.lastShot = 0; w.handle(mates[0].p, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); // teammate is in front, enemy behind him
     expect(mates[1].p.mg.hp).toBe(MAX_HP); expect(foe.p.mg.hp).toBeLessThan(MAX_HP);
   });
   it('team score is the sum of kills and the first team to the goal wins, rewarding all teammates', () => {

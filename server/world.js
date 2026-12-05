@@ -295,6 +295,7 @@ export class GameWorld {
     if (!this.humans() && !this.players.size && this.ticks % 20 === 0) this.mg?.tick(TICK); // awake only for summoned bots that are gone: let the match reset
     const t0 = performance.now(); this.ticks++;
     this.time = (this.time + TICK / this.meta.dayLength) % 1;
+    if (this.meta.type === 'sky' && this.mg?.fps && !['zombies', 'raid', 'td'].includes(this.meta.mode)) this.time = .42; // shooter arenas: permanent bright midday (fair lighting)
     this.weather.timer -= TICK; if (this.weather.timer <= 0) { const r = Math.random(); this.setWeather(r < .6 ? 'clear' : r < .9 ? 'rain' : 'storm'); }
     tickEconomy(this.eco, TICK); if (this.ticks % 1200 === 0) for (const id in this.eco.mult) { const h = (this.priceHist[id] ||= []); h.push(+this.eco.mult[id].toFixed(3)); if (h.length > 60) h.shift(); }
     if (!this.players.size) { if (!this.emptySince) this.emptySince = Date.now(); else if (Date.now() - this.emptySince > 30000 && this.sim.mobs.size) this.sim.clear(); } else this.emptySince = 0;
@@ -327,14 +328,18 @@ export class GameWorld {
   /** Binary frame per client: [3][u16 nPlayers]{id,x,y,z,yaw,pitch,st}[u16 nMobs]{id,type,x,y,z,yaw,hp,flags} - only entities near that client. */
   broadcastState() {
     const RP2 = 192 * 192, RM2 = 112 * 112, mobs = [...this.sim.mobs.values()], players = [...this.players.values()], ang = a => { a = ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return Math.round(a * 1000); };
+    // encode every player's 19-byte record ONCE per tick, then each recipient just copies the records of the players near it (was: re-encoded per recipient)
+    const rec = Buffer.allocUnsafe(players.length * 19);
+    for (let i = 0, o = 0; i < players.length; i++, o += 19) { const q = players[i]; rec.writeUInt16LE(q.id, o); rec.writeFloatLE(q.x, o + 2); rec.writeFloatLE(q.y, o + 6); rec.writeFloatLE(q.z, o + 10); rec.writeInt16LE(ang(q.yaw), o + 14); rec.writeInt16LE(Math.max(-3000, Math.min(3000, Math.round(q.pitch * 1000))), o + 16); rec[o + 18] = q.st | 0; }
+    const near = new Int32Array(players.length);
     for (const p of players) {
       if (p.bot || p.ws.readyState !== 1 || p.ws.bufferedAmount > 262144) continue;
-      const near = [], nm = [];
-      for (const q of players) { if (q === p) continue; const dx = q.x - p.x, dz = q.z - p.z; if (dx * dx + dz * dz <= RP2) near.push(q); }
+      let nn = 0; const nm = [];
+      for (let i = 0; i < players.length; i++) { const q = players[i]; if (q === p) continue; const dx = q.x - p.x, dz = q.z - p.z; if (dx * dx + dz * dz <= RP2) near[nn++] = i; }
       for (const m of mobs) { const dx = m.x - p.x, dz = m.z - p.z; if (dx * dx + dz * dz <= RM2) nm.push(m); }
-      const buf = Buffer.allocUnsafe(5 + (near.length + nm.length) * 19); let o = 0;
-      buf[o++] = 3; buf.writeUInt16LE(near.length, o); o += 2;
-      for (const q of near) { buf.writeUInt16LE(q.id, o); buf.writeFloatLE(q.x, o + 2); buf.writeFloatLE(q.y, o + 6); buf.writeFloatLE(q.z, o + 10); buf.writeInt16LE(ang(q.yaw), o + 14); buf.writeInt16LE(Math.max(-3000, Math.min(3000, Math.round(q.pitch * 1000))), o + 16); buf[o + 18] = q.st | 0; o += 19; }
+      const buf = Buffer.allocUnsafe(5 + (nn + nm.length) * 19); let o = 0;
+      buf[o++] = 3; buf.writeUInt16LE(nn, o); o += 2;
+      for (let k = 0; k < nn;) { let e = k; while (e + 1 < nn && near[e + 1] === near[e] + 1) e++; rec.copy(buf, o, near[k] * 19, near[e] * 19 + 19); o += (e - k + 1) * 19; k = e + 1; } // runs of consecutive players copy as one block
       buf.writeUInt16LE(nm.length, o); o += 2;
       for (const m of nm) { buf.writeUInt16LE(m.id, o); buf[o + 2] = MOB_TYPES.indexOf(m.type); buf.writeFloatLE(m.x, o + 3); buf.writeFloatLE(m.y, o + 7); buf.writeFloatLE(m.z, o + 11); buf.writeInt16LE(ang(m.yaw), o + 15); buf[o + 17] = Math.max(0, Math.min(100, Math.round(m.hp / MOB[m.type].hp * 100))); buf[o + 18] = (m.hurt > 0 ? 1 : 0) | (m.atk > .6 ? 2 : 0); o += 19; }
       this.netOut += buf.length; p.ws.send(buf, { binary: true });
