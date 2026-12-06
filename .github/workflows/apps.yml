@@ -23,7 +23,13 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - run: gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Voxel Realms $TAG" --generate-notes || true
+      - uses: actions/checkout@v4
+      - name: Tag must match package.json
+        run: node scripts/version.mjs check "$TAG"
+      - name: Create the release (tags with a dash, like v1.2.0-beta.1, are pre-releases and never become "latest")
+        run: |
+          case "$TAG" in *-*) FLAGS="--prerelease --latest=false";; *) FLAGS="";; esac
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Voxel Realms $TAG" --generate-notes $FLAGS || true
         env: { GH_TOKEN: '${{ github.token }}' }
   desktop:
     needs: [release]
@@ -47,9 +53,13 @@ jobs:
         run: |
           V="${TAG#v}"
           node -e "const fs=require('fs');const f='apps/desktop/src-tauri/tauri.conf.json';const c=JSON.parse(fs.readFileSync(f));c.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(c,null,2));let t=fs.readFileSync('apps/desktop/src-tauri/Cargo.toml','utf8').replace(/^version = \".*\"/m,'version = \"'+process.argv[1]+'\"');fs.writeFileSync('apps/desktop/src-tauri/Cargo.toml',t)" "$V"
+      - name: Bundle the game client for offline singleplayer
+        run: npm ci && npm run build && rm -rf apps/launcher/game && cp -r dist apps/launcher/game
       - run: npm install
         working-directory: apps/desktop
-      - run: npx tauri build ${{ startsWith(matrix.os, 'macos') && '--target universal-apple-darwin' || '' }}
+      - name: Pre-releases skip the MSI (it cannot carry a non-numeric version)
+        run: echo "BUNDLES=${{ contains(github.ref_name, '-') && startsWith(matrix.os, 'windows') && '--bundles nsis' || '' }}" >> "$GITHUB_ENV"
+      - run: npx tauri build ${{ startsWith(matrix.os, 'macos') && '--target universal-apple-darwin' || '' }} $BUNDLES
         working-directory: apps/desktop
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -60,7 +70,7 @@ jobs:
           case "${{ matrix.os }}" in
             ubuntu*)  cp "$B"/appimage/*.AppImage out/voxel-realms-linux-x64.AppImage; cp "$B"/appimage/*.AppImage.sig out/voxel-realms-linux-x64.AppImage.sig; cp "$B"/deb/*.deb out/voxel-realms-linux-x64.deb ;;
             macos*)   cp "$B"/dmg/*.dmg out/voxel-realms-macos.dmg; cp "$B"/macos/*.app.tar.gz out/voxel-realms-macos.app.tar.gz; cp "$B"/macos/*.app.tar.gz.sig out/voxel-realms-macos.app.tar.gz.sig ;;
-            windows*) cp "$B"/nsis/*.exe out/voxel-realms-windows-x64-setup.exe; cp "$B"/nsis/*.exe.sig out/voxel-realms-windows-x64-setup.exe.sig; cp "$B"/msi/*.msi out/voxel-realms-windows-x64.msi ;;
+            windows*) cp "$B"/nsis/*.exe out/voxel-realms-windows-x64-setup.exe; cp "$B"/nsis/*.exe.sig out/voxel-realms-windows-x64-setup.exe.sig; [ -d "$B/msi" ] && cp "$B"/msi/*.msi out/voxel-realms-windows-x64.msi || true ;;
           esac
           ls -la out
       - uses: actions/upload-artifact@v4
@@ -70,7 +80,7 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
   updater-manifest:
     needs: [desktop]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')   # pre-releases never move the in-app updater
     runs-on: ubuntu-latest
     steps:
       - name: Build latest.json for the in-app updater

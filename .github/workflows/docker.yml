@@ -1,0 +1,34 @@
+# Publishes the server image to GitHub Container Registry so anyone can host a server.
+#   ghcr.io/<owner>/voxel-realms:latest      newest stable release (v1.2.0)
+#   ghcr.io/<owner>/voxel-realms:beta        newest pre-release (v1.3.0-beta.1)
+#   ghcr.io/<owner>/voxel-realms:edge        tip of main
+#   ghcr.io/<owner>/voxel-realms:1.2.0       an exact version
+# Stable and beta images read and write the same data volume; the server backs it up whenever the release number changes.
+name: docker
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+permissions: { contents: read, packages: write }
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=edge,branch=main
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
+            type=raw,value=beta,enable=${{ startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-') }}
+      - uses: docker/build-push-action@v6
+        with: { context: ., platforms: 'linux/amd64,linux/arm64', push: true, tags: '${{ steps.meta.outputs.tags }}', labels: '${{ steps.meta.outputs.labels }}' }
