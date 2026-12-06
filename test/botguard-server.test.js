@@ -16,7 +16,7 @@ beforeAll(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-guard-')); proc = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ADMIN_PASSWORD: 'test-admin-password-123', LOG_LEVEL: 'error', MAX_PER_IP: '100', WS_RATE: '1000', VR_BOT_PROTECTION: 'enforce', VR_BOT_BYPASS_SECRET: SECRET }, stdio: 'ignore' });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) break; } catch { /* starting */ } await sleep(150); }
 }, 20000);
-afterAll(() => { proc.kill(); fs.rmSync(data, { recursive: true, force: true }); });
+afterAll(() => { proc.kill(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); });
 
 /** connect; `how(challenge)` returns the extra hello fields (or null to send a naive hello straight away, like a simple script) */
 const join = (how, name = 'T') => new Promise(res => {

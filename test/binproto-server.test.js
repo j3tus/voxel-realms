@@ -13,7 +13,7 @@ beforeAll(async () => {
   data = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-bin-')); proc = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ADMIN_PASSWORD: 'test-admin-password-123', LOG_LEVEL: 'error', MAX_PER_IP: '100', WS_RATE: '1000', VR_BOT_PROTECTION: 'off' }, stdio: 'ignore' });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) break; } catch { /* starting */ } await sleep(150); }
 }, 20000);
-afterAll(() => { proc.kill(); fs.rmSync(data, { recursive: true, force: true }); });
+afterAll(() => { proc.kill(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); });
 
 describe('binary-only game socket', () => {
   it('speaks binary both ways, round-trips ping/chat, streams state, and is far smaller than the same traffic as JSON', async () => {
