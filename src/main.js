@@ -2,6 +2,9 @@ import { CHANGELOG } from './changelog.js';
 import { solvePow } from '../shared/pow.js';
 import { encodeClient, decodeServer } from '../shared/binproto.js';
 import { WtSock } from './wtsock.js';
+/* global __APP_VERSION__ */
+const APP_VERSION=typeof __APP_VERSION__!=='undefined'?__APP_VERSION__:'dev';
+{ const av=document.getElementById('appver'); if(av) av.textContent='v'+APP_VERSION+(APP_VERSION.includes('-')?' beta':''); }
 import { createAudio } from './audio.js';
 import { createMusicPlayer } from './musicplayer.js';
 import * as THREE from 'three';
@@ -1099,7 +1102,7 @@ async function connectServer(url,name){
     let done=false; const sock=sock0, wname=decodeURIComponent(url.split('/ws/').pop()||'main');
     const fin=v=>{ if(done) return; done=true; clearTimeout(to); if(!v){ try{sock.close();}catch(e){} } res(v); };
     const to=setTimeout(()=>fin(false),5000);
-    let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(encodeClient({t:'hello',world:wname,name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow,v:2})); };
+    let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(encodeClient({t:'hello',v:2,ver:APP_VERSION,world:wname,name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow})); };
     sock.onopen=()=>{ helloT=setTimeout(()=>sendHello(undefined),6000); }; // only for servers older than the always-speak-first handshake // servers with bot protection send a challenge first; older/unprotected servers do not
     sock.binaryType='arraybuffer';
     sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data==='string') return; let m; { const u=new Uint8Array(ev.data); if(u[0]===3){ handleBinary(ev.data); return; } m=decodeServer(u); if(!m) return; } if(m.t==='challenge'){ sendHello(m.off?undefined:solvePow(String(m.nonce),Math.min(22,m.bits|0||16))); return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
@@ -1404,7 +1407,7 @@ async function launch(addr,world,password){
     const ok=await connectServer(wsUrl(addr,world),nickShown());
     if(!ok){
       loadEl.style.opacity=0; intentionalClose=false;
-      if(/log ?in|session expired|registered account/i.test(kickReason)){ if(/expired/i.test(kickReason)) setTok(addr,''); authModal(addr,world,password,kickReason); return false; }
+      if(/log ?in|sign ?in|session expired|account/i.test(kickReason)){ if(/expired/i.test(kickReason)) setTok(addr,''); authModal(addr,world,password,kickReason); return false; }
       if(/password/i.test(kickReason)){ promptModal(password?'Wrong password':'Password required','This server is private. Enter the join password:','password',pw=>{ if(pw) launch(addr,world,pw); }); return false; }
       $('mperr').textContent=kickReason?('Could not join: '+kickReason):'Could not connect to '+addr; showToast(kickReason||'Could not connect to server'); return false; }
     mpAddr=addr; mpWorld=world||'main';

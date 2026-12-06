@@ -116,7 +116,7 @@ export class GameWorld {
     if (hello.bot) p.bot = true;
     this.players.set(p.id, p); this.wallet(p).name = name;
     this.send(p, {
-      t: 'init', lobby: !!this.hooks.worlds?.().some(x => x.mode === 'lobby'), id: p.id, seed: this.meta.seed, gen: { type: this.meta.type, mode: this.meta.mode }, name: this.meta.name, motd: this.hooks.motd(), spawn: this.spawn,
+      t: 'init', nb: BLOCK_COUNT, lobby: !!this.hooks.worlds?.().some(x => x.mode === 'lobby'), id: p.id, seed: this.meta.seed, gen: { type: this.meta.type, mode: this.meta.mode }, name: this.meta.name, motd: this.hooks.motd(), spawn: this.spawn,
       time: { t: this.time, len: this.meta.dayLength }, weather: this.weather.type, economy: this.meta.economy,
       edits: [], editCount: this.editCount,
       players: [...this.players.values()].filter(q => q !== p).map(q => ({ id: q.id, name: q.name, skin: q.skin, x: q.x, y: q.y, z: q.z })),

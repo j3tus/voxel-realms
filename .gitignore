@@ -29,3 +29,4 @@ backups/
 *.bak*
 admin-ui/.nuxt
 admin-ui/.output
+apps/launcher/game/

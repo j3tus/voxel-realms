@@ -31,7 +31,7 @@ const DEFAULT_CONFIG = () => ({
   worlds: [{ id: 'main', name: 'Overworld', seed: (Math.random() * 1e9) | 0, type: 'normal', mode: 'creative', dayLength: 420, economy: false, mobs: true, hostile: true, maxPlayers: 16 }],
   bans: { names: [], ips: [], uids: [] }, ops: [], admin: null,
   botGuard: { mode: 'enforce', bits: 16, secret: crypto.randomBytes(24).toString('hex') }, // see server/botguard.js
-  auth: { mode: 'open', registration: true }, // 'open' = anyone can join (public); 'accounts' = login required. The join password is a separate, optional layer.
+  auth: { registration: true }, // everyone signs in (built-in accounts and/or a hosted provider); registration can be closed. The join password is a separate, optional layer.
   mutes: [], rooms: [], bots: { enabled: true, skill: 'normal', density: 1 }, maintenance: { on: false, msg: 'The server is under maintenance. Please try again soon.' }, allowlist: { on: false, names: [] },
 });
 
@@ -40,8 +40,7 @@ export function loadConfig() {
   let config; try { config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { config = DEFAULT_CONFIG(); }
   const hadGuard = !!config.botGuard; config = { ...DEFAULT_CONFIG(), ...config }; let newToken = null;
   config.botGuard = { mode: 'enforce', bits: 16, ...config.botGuard }; if (!config.botGuard.secret) config.botGuard.secret = crypto.randomBytes(24).toString('hex');
-  config.auth = { mode: 'open', registration: true, ...(config.auth || {}) };
-  if (process.env.AUTH_MODE === 'open' || process.env.AUTH_MODE === 'accounts') config.auth.mode = process.env.AUTH_MODE;
+  config.auth = { registration: true, ...(config.auth || {}) }; delete config.auth.mode; // older configs had an 'open' (guest) mode: it no longer exists
   if (process.env.AUTH_REGISTRATION === '0') config.auth.registration = false;
   const envPw = process.env.ADMIN_PASSWORD || process.env.ADMIN_TOKEN;
   if (envPw) config.admin = hashToken(envPw);

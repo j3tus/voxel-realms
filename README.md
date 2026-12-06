@@ -208,10 +208,24 @@ node test/live-bots.mjs --url http://127.0.0.1:8080 --password <admin> --bypass 
 
 Reference numbers (one desktop PC): 900 bots across 24 worlds joined with no drops at a 0.24 ms server tick; **400 players in a single world** used about 9 ms of the 50 ms tick budget. Playwright end-to-end suites live in `test/e2e` and `test/soak`.
 
-## Releasing
+## Versioning and releases
 
-1. One-time: add the repo secret `TAURI_SIGNING_PRIVATE_KEY` (generate with `npx tauri signer generate`; the public key is in `apps/desktop/src-tauri/tauri.conf.json`). Keep a backup: lose it and installed apps can never auto-update.
-2. `git tag v1.1.0 && git push --tags`. CI stamps the tag into the app version, builds Windows / macOS / Linux installers and the Android APK, signs the desktop builds, attaches everything with stable file names (what `/site/download.html` links to), and publishes `latest.json` for the in-app updater.
+`package.json` is the single source of truth; `node scripts/version.mjs set X.Y.Z[-beta.N]` updates every file (desktop, mobile, Tauri, Cargo) and `node scripts/version.mjs check` (run by CI on every PR) fails if any disagree. The release workflow also refuses a tag that does not match `package.json`.
+
+| Channel | Tag | Who gets it |
+|---|---|---|
+| Stable | `v1.2.0` | GitHub "latest", the in-app auto-updater, Docker `:latest` |
+| Beta | `v1.3.0-beta.1` | Marked pre-release, never "latest", no auto-update; Docker `:beta`. Download it from the Releases page. |
+| Edge | tip of `main` | Docker `:edge` |
+
+**Same data on every channel.** Stable and beta read and write the same worlds and accounts, so nobody loses progress by trying a beta. When the release number changes (1.2.0 to 1.3.0, either direction) the server first copies all data to `backups/version-change/` (last 5 kept). If a beta moved the data format forward, an older server refuses to start rather than corrupt it (override: `VR_ALLOW_DOWNGRADE=1`). Blocks a build does not know are kept and shown as placeholders.
+
+**Compatibility.** Client and server must speak the same protocol number. The launcher shows a Compatible / needs-updating badge per server and disables Play when they differ; a server also refuses a mismatched client with a message saying which side to update.
+
+**Cutting a release**
+1. One-time: add the repo secret `TAURI_SIGNING_PRIVATE_KEY` (`npx tauri signer generate`; public key in `tauri.conf.json`). Keep a backup: lose it and installed apps can never auto-update.
+2. `node scripts/version.mjs set 1.3.0-beta.1`, commit, merge, then `git tag v1.3.0-beta.1 && git push --tags`.
+3. CI builds Windows / macOS / Linux installers (Windows beta: NSIS only) and the APK, signs them, attaches them with stable names, builds and pushes multi-arch Docker images, and (stable only) publishes `latest.json` for the updater.
 
 ## Architecture
 
