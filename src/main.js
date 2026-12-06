@@ -1100,9 +1100,9 @@ async function connectServer(url,name){
     const fin=v=>{ if(done) return; done=true; clearTimeout(to); if(!v){ try{sock.close();}catch(e){} } res(v); };
     const to=setTimeout(()=>fin(false),5000);
     let helloSent=false, helloT=0; const sendHello=pow=>{ if(helloSent||sock.readyState!==1) return; helloSent=true; clearTimeout(helloT); sock.send(encodeClient({t:'hello',world:wname,name,skin:activeProfile().skin,uid:UID,password:pendingPassword||undefined,token:pendingToken||undefined,pow,v:2})); };
-    sock.onopen=()=>{ helloT=setTimeout(()=>sendHello(undefined),1500); }; // servers with bot protection send a challenge first; older/unprotected servers do not
+    sock.onopen=()=>{ helloT=setTimeout(()=>sendHello(undefined),6000); }; // only for servers older than the always-speak-first handshake // servers with bot protection send a challenge first; older/unprotected servers do not
     sock.binaryType='arraybuffer';
-    sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data==='string') return; let m; { const u=new Uint8Array(ev.data); if(u[0]===3){ handleBinary(ev.data); return; } m=decodeServer(u); if(!m) return; } if(m.t==='challenge'){ sendHello(solvePow(String(m.nonce),Math.min(22,m.bits|0||16))); return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
+    sock.onmessage=ev=>{ netInB+=(typeof ev.data==='string'?ev.data.length:ev.data.byteLength||0); const nt=performance.now(); if(nt-netInT>1000){ netInRate=netInB*1000/(nt-netInT); netInB=0; netInT=nt; } if(typeof ev.data==='string') return; let m; { const u=new Uint8Array(ev.data); if(u[0]===3){ handleBinary(ev.data); return; } m=decodeServer(u); if(!m) return; } if(m.t==='challenge'){ sendHello(m.off?undefined:solvePow(String(m.nonce),Math.min(22,m.bits|0||16))); return; } if(m.t==='init'){ ws=sock; } handleNet(m); if(m.t==='init') fin(true); };
     sock.onerror=()=>fin(false);
     sock.onclose=()=>{ if(ws===sock){ ws=null; handleDisconnect(); } fin(false); };
     if(sock.isWt&&sock.readyState===1) sock.onopen(); // a WebTransport session is already open when we get it

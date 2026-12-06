@@ -225,7 +225,7 @@ function gameConnection(ws, ip, worldName) {
   if (worldName && !world) { ws.close(4004, 'no such world'); return; }
   if ((perIp.get(ip) || 0) >= MAX_PER_IP) { ws.close(4029, 'too many connections'); return; }
   perIp.set(ip, (perIp.get(ip) || 0) + 1);
-  const ch = guard.challenge(); if (ch) ws.send(encodeServer(ch)); // proof-of-work handshake (see botguard.js)
+  const ch = guard.challenge(); ws.send(encodeServer(ch || { t: 'challenge', off: 1 })); // the server always speaks first: a proof-of-work challenge, or a notice that protection is off (see botguard.js), so clients never have to guess with a timer
   let player = null, bad = 0, tracker = null; const helloTimer = setTimeout(() => ws.close(4001, 'hello timeout'), 8000);
   ws.on('message', (raw, isBinary) => {
     netInBytes += raw.length;
