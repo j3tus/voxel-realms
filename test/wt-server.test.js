@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { encodeClient, decodeServer, F_STATE } from '../shared/binproto.js';
 import { solvePow } from '../shared/pow.js';
+import { newAccount } from './helpers.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..'), PORT = 8145, WT = 4745, sleep = ms => new Promise(r => setTimeout(r, ms));
 let WebTransport = null, haveOpenssl = true, proc, data, info;
@@ -22,7 +23,7 @@ run('WebTransport transport', () => {
     for (let i = 0; i < 80; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) break; } catch { /* starting */ } await sleep(150); }
     await sleep(800); info = await (await fetch(`http://127.0.0.1:${PORT}/api/info`)).json();
   }, 30000);
-  afterAll(() => { proc?.kill(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); });
+  afterAll(async () => { if (proc) await new Promise(r => { proc.once('exit', r); proc.kill(); setTimeout(r, 12000); }); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); });
 
   it('is advertised in /api/info with a pinnable certificate hash', () => { expect(info.wt.port).toBe(WT); expect(info.wt.hash).toMatch(/^[0-9a-f]{64}$/); });
 
@@ -37,7 +38,7 @@ run('WebTransport transport', () => {
     await w.write(new Uint8Array(4)); // announce the stream (empty frame), exactly like the browser client
     for (let i = 0; i < 60 && !got.some(m => m.t === 'challenge'); i++) await sleep(50);
     const ch = got.find(m => m.t === 'challenge'); expect(ch).toBeTruthy(); // the server speaks first: bot-protection challenge
-    await sendFrame({ t: 'hello', world: 'main', name: 'WtPlayer', uid: 'wt1', pow: solvePow(ch.nonce, ch.bits) });
+    await sendFrame({ t: 'hello', world: 'main', name: 'WtPlayer', uid: 'wt1', pow: solvePow(ch.nonce, ch.bits), token: await newAccount(PORT) });
     for (let i = 0; i < 100 && !got.some(m => m.t === 'init'); i++) await sleep(50);
     expect(got.some(m => m.t === 'init')).toBe(true);
     const dw = (wt.datagrams.createWritable ? wt.datagrams.createWritable() : wt.datagrams.writable).getWriter();
