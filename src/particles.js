@@ -74,6 +74,13 @@ export class Particles {
   smoke(x, y, z, n = 10, tone = 0x666666) { const c = new THREE.Color(tone); for (let i = 0; i < n; i++) this.soft.add(x + (Math.random() - .5) * .5, y + Math.random() * 1.4, z + (Math.random() - .5) * .5, (Math.random() - .5) * .6, .8 + Math.random() * .9, (Math.random() - .5) * .6, c, .3, 1.1, 1 + Math.random() * .8, .5, -.2, 1); }
   spark(x, y, z, hex = 0xffc766, n = 8, speed = 3) { const c = new THREE.Color(hex); for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, b = Math.random() * 3.14 - 1.57; this.glow.add(x, y, z, Math.cos(a) * Math.cos(b) * speed, Math.sin(b) * speed * .8 + 1, Math.sin(a) * Math.cos(b) * speed, c, .22, .02, .35 + Math.random() * .35, 1, 6, 1.5); } }
   ember(x, y, z, hex = 0xffb347) { const c = new THREE.Color(hex); this.glow.add(x, y, z, (Math.random() - .5) * .4, .5 + Math.random() * .5, (Math.random() - .5) * .4, c, .12, .02, 1.2 + Math.random() * 1.4, .9, -.1, .6); }
+  /** blood spray: droplets that fly along the bullet direction and fall, a small red mist, and (on big hits) dark chunks */
+  blood(x, y, z, dx = 0, dy = 0, dz = 0, n = 10, gore = false) {
+    const c = this.tmp.set(0x8a0b0f).clone(), c2 = new THREE.Color(0xc41a1f), mist = new THREE.Color(0x5a0709);
+    for (let i = 0; i < n; i++) { const sp = 1.5 + Math.random() * 4.5; this.soft.add(x, y, z, dx * sp + (Math.random() - .5) * 2.4, dy * sp + Math.random() * 1.8, dz * sp + (Math.random() - .5) * 2.4, Math.random() < .35 ? c2 : c, .13 + Math.random() * .07, .05, .55 + Math.random() * .5, .95, 15, .6); }
+    for (let i = 0; i < 3; i++) this.soft.add(x, y, z, dx * 1.2 + (Math.random() - .5) * .8, .3 + Math.random() * .5, dz * 1.2 + (Math.random() - .5) * .8, mist, .35, 1, .45, .4, -.3, 2.5);
+    if (gore) this.debris(x, y, z, 0x7a0f12, Math.min(10, n));
+  }
   coins(x, y, z, n = 8) { this.spark(x, y, z, 0xfbbf24, n, 2.2); }
   update(dt, viewportH, fov) {
     const scale = viewportH / (2 * Math.tan(fov * Math.PI / 360));

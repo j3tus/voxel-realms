@@ -27,3 +27,31 @@ fetch('config.json').then(r => r.ok ? r.json() : null).catch(() => null).then(cf
   render();
   const last = localStorage.getItem(LAST); if (localStorage.getItem(AUTO) === '1' && last && !location.hash.includes('pick')) { const s = servers.find(x => x.url === last); if (s) go(s); }
 });
+
+// ---- desktop app only: version, auto-update and version history (window.__TAURI__ exists only inside the Tauri shell) ----
+const inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+if (inv) {
+  const msg = t => { $('upd').hidden = false; $('updmsg').textContent = t; };
+  let repo = 'j3tus/voxel-realms';
+  fetch('config.json').then(r => r.json()).then(c => { if (c.repo) repo = c.repo; }).catch(() => {});
+  inv('app_version').then(v => { $('ver').hidden = false; $('vtxt').textContent = 'App v' + v; });
+  async function check(manual) {
+    if (manual) msg('Checking for updates…');
+    try {
+      const u = await inv('check_update');
+      if (u) { msg(`Version ${u.version} is available.`); $('updbtn').hidden = false; $('updbtn').onclick = async () => { $('updbtn').hidden = true; msg('Downloading and installing… the app will restart.'); try { await inv('install_update'); } catch (e) { msg('Update failed: ' + e); } }; }
+      else if (manual) msg("You're up to date.");
+    } catch (e) { if (manual) msg('Could not check for updates: ' + e); }
+  }
+  $('chk').addEventListener('click', e => { e.preventDefault(); check(true); });
+  check(false);
+  $('hist').addEventListener('click', async e => {
+    e.preventDefault(); const box = $('histbox'); box.hidden = !box.hidden; if (box.hidden) return;
+    const list = $('histlist'); list.textContent = 'Loading…';
+    try {
+      const rels = await (await fetch(`https://api.github.com/repos/${repo}/releases?per_page=20`)).json(); list.textContent = '';
+      if (!Array.isArray(rels) || !rels.length) { list.textContent = 'No published releases yet.'; return; }
+      for (const r of rels) { const d = document.createElement('div'); d.className = 'rel'; const b = document.createElement('b'); b.textContent = r.name || r.tag_name; const s = document.createElement('small'); s.textContent = (r.published_at || '').slice(0, 10); const p = document.createElement('pre'); p.textContent = (r.body || '').trim() || 'No notes.'; d.append(b, s, p); list.append(d); }
+    } catch { list.textContent = 'Could not load version history (offline?).'; }
+  });
+}

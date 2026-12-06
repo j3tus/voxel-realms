@@ -1,7 +1,7 @@
 // Security test of the admin surface and commands. Start a server first:  ADMIN_PASSWORD=testtoken123 MAX_PER_IP=60 PORT=8110 DATA_DIR=$(mktemp -d) npm start   then  node test/soak/security.cjs
 // (runs the anonymous-request probes last on purpose: they trigger the brute-force lockout)
 // Security test of the new surface: auth on every new admin route, forged internal header, hostile inputs, command privilege checks.
-const WS=require('ws'); const U='http://127.0.0.1:8110'; const TOK='testtoken123';
+const WS=require('../wsbin.cjs'); const U='http://127.0.0.1:8110'; const TOK='testtoken123';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)); let fails=0; const ok=(n,c,x='')=>{ console.log(c?'PASS':'FAIL',n,x); if(!c) fails++; };
 const req=async(m,p,b,h={})=>{ const r=await fetch(U+p,{method:m,headers:{...(b?{'Content-Type':'application/json'}:{}),...h},body:b?JSON.stringify(b):undefined}); let j={}; try{ j=await r.json(); }catch{} return {s:r.status,j}; };
 const A={Authorization:'Bearer '+TOK};

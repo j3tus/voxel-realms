@@ -11,6 +11,7 @@ export function wasmWorldGenFactory(src) {
   let inst; try { const mod = src instanceof WebAssembly.Module ? src : new WebAssembly.Module(src); inst = new WebAssembly.Instance(mod, {}); } catch { return null; }
   const x = inst.exports, mem = x.memory;
   return (seed, gen = {}) => {
+    if (gen.type === 'sky') return createWorldGen(seed, gen); // void world: the JS generator (the wasm module only knows the four terrain types)
     const js = createWorldGen(seed, gen), ty = TYPE[gen.type || 'normal'] ?? 0, s = seed | 0;
     return {
       ...js,

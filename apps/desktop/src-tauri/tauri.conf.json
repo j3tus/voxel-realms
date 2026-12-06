@@ -1,12 +1,41 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Voxel Realms",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "app.voxelrealms.desktop",
-  "build": { "frontendDist": "../../launcher" },
-  "app": {
-    "windows": [ { "label": "main", "title": "Voxel Realms", "width": 1280, "height": 800, "minWidth": 800, "minHeight": 520, "resizable": true, "fullscreen": false, "center": true } ],
-    "security": { "csp": null }
+  "build": {
+    "frontendDist": "../../launcher"
   },
-  "bundle": { "active": true, "targets": "all", "icon": [ "icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico" ], "category": "Game", "shortDescription": "Voxel Realms game client" }
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    },
+    "withGlobalTauri": true
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "category": "Game",
+    "shortDescription": "Voxel Realms game client",
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZFODNDQjA2QzFGNzg1NkQKUldSdGhmZkJCc3VEYnBVSHV2eSt5ZXJ3MDV3OU15S1Y5NlpYT0lsQ2JLOCs4bjIrREFHN2xQa3IK",
+      "endpoints": [
+        "https://github.com/j3tus/voxel-realms/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
 }

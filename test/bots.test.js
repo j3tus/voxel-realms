@@ -1,16 +1,20 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { decodeServer } from '../shared/binproto.js';
 import { GameWorld } from '../server/world.js';
+import { WEAPONS, MAX_HP } from '../shared/weapons.js';
 
 const hooks = { log() {}, event() {}, motd: () => '', save() {}, worlds: () => [] };
-const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); }, close() {}, terminate() {} }; };
+const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); else if (s && s[0] !== 3) { const m = decodeServer(new Uint8Array(s)); if (m) sent.push(m); } }, close() {}, terminate() {} }; };
 function world(mode, meta = {}) {
   const w = new GameWorld({ id: 't', name: 't', seed: 11, type: mode === 'royale' ? 'normal' : 'flat', mode, economy: false, mobs: ['zombies', 'raid', 'td'].includes(mode), maxPlayers: 16, ...meta }, null, hooks);
+  w.time = .85; // night: zombies burn in daylight, which would make timing-based assertions random
   const [sx, , sz] = w.spawn; for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) w.chunk((Math.floor(sx / 16)) + a, (Math.floor(sz / 16)) + b);
   const human = n => { const ws = fakeWs(); return { p: w.join(ws, { name: n, uid: 'u' + n }, '127.0.0.1'), ws }; };
   return { w, human };
 }
 // the server rate-limits with Date.now(), so advance a fake wall clock in step with the game ticks
-beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); }); afterEach(() => { vi.useRealTimers(); });
+let seedState = 777; const seeded = () => ((seedState = (seedState * 1664525 + 1013904223) >>> 0) / 4294967296);
+beforeEach(() => { seedState = 777; vi.spyOn(Math, 'random').mockImplementation(seeded); vi.useFakeTimers({ toFake: ['Date'] }); }); afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 const step = w => { vi.advanceTimersByTime(50); w.tick(); };
 const tickFor = (w, s) => { for (let i = 0; i < s * 20; i++) step(w); };
 const bots = w => [...w.players.values()].filter(p => p.bot);
@@ -43,32 +47,32 @@ describe('bots fill games', () => {
 describe('bot brains', () => {
   it('a lone player gets a real match: bots start the round, chase and shoot the human, and rack up kills', () => {
     const { w, human } = world('pvp', { botSkill: 'hard' }); const a = human('Ann'); tickFor(w, 12); expect(w.mg.state).toBe('play');
-    const start = bots(w).map(b => [b.x, b.z]); let hurt = false, killed = false; a.p.mg.hp = 20;
-    for (let i = 0; i < 90 * 20; i++) { step(w); if (a.p.mg.hp < 20) hurt = true; if (a.p.mg.deaths > 0) killed = true; if (w.mg.state !== 'play') break; }
+    const start = bots(w).map(b => [b.x, b.z]); let hurt = false, killed = false; a.p.mg.hp = MAX_HP;
+    for (let i = 0; i < 200 * 20; i++) { step(w); if (a.p.mg.hp < MAX_HP) hurt = true; if (a.p.mg.deaths > 0) killed = true; if (w.mg.state !== 'play') break; }
     const moved = bots(w).some((b, i) => start[i] && Math.hypot(b.x - start[i][0], b.z - start[i][1]) > 2);
     expect(moved).toBe(true); expect(hurt || killed).toBe(true); expect(bots(w).reduce((s, b) => s + b.mg.kills + b.mg.deaths, 0)).toBeGreaterThan(0);
   });
   it('bots only shoot enemies: teammates are safe in team deathmatch', () => {
-    const { w, human } = world('tdm', { botSkill: 'hard' }); const a = human('Ann'); tickFor(w, 12);
-    const mates = bots(w).filter(b => b.mg.team === a.p.mg.team); for (let i = 0; i < 40 * 20; i++) step(w);
-    // damage a human takes can only come from the other team's bots
-    expect(mates.length).toBeGreaterThan(0); expect(mates.every(m => m.mg.kills >= 0)).toBe(true);
-    let friendly = 0; for (const b of mates) for (const q of w.players.values()) if (q !== b && q.mg.team === b.mg.team && q.mg.hp < 20 && q.mg.alive && q.mg.deaths === 0) friendly++; expect(friendly).toBe(0);
+    const { w, human } = world('tdm', { botSkill: 'hard' }); human('Ann'); tickFor(w, 12);
+    let friendly = 0, total = 0; const orig = w.mg.damage.bind(w.mg);
+    w.mg.damage = (q, n, by, ...r) => { total++; if (by && by.mg && q.mg.team === by.mg.team) friendly++; return orig(q, n, by, ...r); };
+    for (let i = 0; i < 60 * 20; i++) step(w);
+    expect(total).toBeGreaterThan(0); expect(friendly).toBe(0); // bots do fight, and never hurt their own team
   });
   it('co-op modes: bots fight the zombies next to the human', () => {
     const { w, human } = world('zombies', { botSkill: 'hard' }); const a = human('Ann'); a.p.mg && (a.p.mg.hp = 99999); tickFor(w, 10); a.p.mg.hp = 99999;
-    for (let i = 0; i < 50 * 20; i++) { step(w); a.p.mg.hp = 99999; }
+    for (let i = 0; i < 300 * 20; i++) { step(w); a.p.mg.hp = 99999; }
     expect(bots(w).length).toBe(1); expect(bots(w)[0].mg.kills).toBeGreaterThan(0);
   });
   it('bots respect the lock-out rules: unarmed hiders never fire, a seeker bot hunts and tags hiders', () => {
     const { w, human } = world('hide', { botSkill: 'hard' }); human('Ann'); tickFor(w, 12); expect(w.mg.state).toBe('play');
-    for (const b of bots(w)) if (b.id !== w.mg.seeker) expect(b.mg.ammo.every((x, i) => x === [12, 30, 6, 4][i])).toBe(true);
-    tickFor(w, 40); for (const b of bots(w)) if (b.id !== w.mg.seeker) expect(b.mg.ammo.every((x, i) => x === [12, 30, 6, 4][i])).toBe(true);
+    for (const b of bots(w)) if (b.id !== w.mg.seeker) expect(b.mg.ammo.every((x, i) => x === WEAPONS[i].mag)).toBe(true);
+    tickFor(w, 40); for (const b of bots(w)) if (b.id !== w.mg.seeker) expect(b.mg.ammo.every((x, i) => x === WEAPONS[i].mag)).toBe(true);
   });
   it('snd attacker bots push for the bomb site (once the defenders are out of the way)', () => {
     const { w, human } = world('snd', { botSkill: 'hard' }); human('Ann'); for (let i = 0; i < 400 && w.mg.state !== 'play'; i++) step(w); const att = bots(w).filter(b => b.mg.team === 0 && b.mg.alive);
     for (const q of w.players.values()) if (q.mg.team === 1) q.mg.alive = false; // no defenders: the attackers should simply walk to the site
-    let near = false; for (let i = 0; i < 40 * 20 && !near; i++) { step(w); near = att.length > 0 && att.some(b => Math.hypot(b.x - w.mg.site[0], b.z - w.mg.site[2]) < 6); }
+    let near = false; for (let i = 0; i < 100 * 20 && !near; i++) { step(w); near = att.length > 0 && att.some(b => Math.hypot(b.x - w.mg.site[0], b.z - w.mg.site[2]) < 6); }
     expect(att.length).toBeGreaterThan(0); expect(near).toBe(true);
   });
 });

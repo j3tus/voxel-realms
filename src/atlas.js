@@ -53,7 +53,11 @@ export function makeAtlas(){
     (x,y)=>{ if(y<7||y>56) return C([176,136,84],.85+fb(29,x,y)*.2); if(y>=28&&y<36) return C([60,42,24],.8); const row=y<28?0:1, bk=Math.floor(x/6), hh=h3(bk,row,29,0); if(x%6===0) return C([40,28,18],1); const cols=[[170,50,50],[50,100,170],[60,140,70],[200,170,60],[120,70,150]]; return C(cols[Math.floor(hh*5)],.7+gr(29,x,y)*.3); },
     (x,y)=>{ const v=tn(30,x,y,8); return C([255,206,110],.7+fb(30,x,y)*.7+(v>.65?.4:0)); },
     (x,y)=>C([246,206,72],.82+fb(31,x,y)*.3+(x+y<10?.2:0)),
-    (x,y)=>C([100,236,232],.82+fb(32,x,y)*.3+(x+y<10?.2:0))
+    (x,y)=>C([100,236,232],.82+fb(32,x,y)*.3+(x+y<10?.2:0)),
+    // 33: pump casing (riveted steel) with a blue pipe band; 34: grated top over rippling water; 35: plain steel base
+    (x,y)=>{ const steel=.78+fb(33,x,y)*.35+gr(33,x,y)*.05; if(y>=24&&y<40) { const t=(y-24)/16, glow=.75+.35*Math.sin(t*Math.PI); return C([46,120,206],glow+fb(34,x,y)*.15); } if(x<4||x>59||y<4||y>59||y%32<2) return C([70,76,86],.8+gr(33,x,y)*.2); const rivet=((x%16<3||x%16>12)&&(y%16<3||y%16>12))&&(x>6&&x<57); return rivet?C([170,176,186],1):C([124,132,146],steel); },
+    (x,y)=>{ const cx=(x%16), cy=(y%16), bar=(cx<3||cy<3); if(bar) return C([84,92,104],.8+gr(35,x,y)*.15); return C([36,108,192],.78+.22*Math.sin((x+y)*.35)+fb(36,x,y)*.2,225); },
+    (x,y)=>C([96,102,112],.82+fb(37,x,y)*.3+gr(37,x,y)*.05)
   );
   const img = ctx.createImageData(TS*ATL, TS*ATL);
   for(let t=0;t<paint.length;t++){

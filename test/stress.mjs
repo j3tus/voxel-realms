@@ -10,10 +10,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
+import WebSocket from './wsbin.cjs';
 
 const arg = (n, d) => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : d; };
 const BOTS = +arg('bots', process.argv[2] && !process.argv[2].startsWith('--') ? process.argv[2] : 96), SECONDS = +arg('seconds', 40), REMOTE = arg('url', ''), PW = arg('password', 'stress-token-123');
+const WORLDS = +arg('worlds', 3), MAXP = +arg('maxp', 64);
 const PORT = 8091, ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = REMOTE ? REMOTE.replace(/\/$/, '') : `http://127.0.0.1:${PORT}`, WSBASE = BASE.replace(/^http/, 'ws'), sleep = ms => new Promise(r => setTimeout(r, ms));
 const api = (m, p, b) => fetch(BASE + '/api/admin' + p, { method: m, headers: { Authorization: 'Bearer ' + PW, ...(b ? { 'Content-Type': 'application/json' } : {}) }, body: b ? JSON.stringify(b) : undefined }).then(r => r.json());
@@ -26,7 +27,7 @@ if (!REMOTE) {
   fs.writeFileSync(path.join(DATA, 'worlds', 'big.edits.json'), JSON.stringify([...per].map(([k, a]) => [...k.split(',').map(Number), a])));
   fs.writeFileSync(path.join(DATA, 'worlds', 'big.meta.json'), JSON.stringify({ meta: { id: 'big', name: 'Big', seed: 42, type: 'normal', mode: 'creative' }, wallets: {}, time: .3, weather: 'clear' }));
   fs.writeFileSync(path.join(DATA, 'config.json'), JSON.stringify({ name: 'Stress', motd: 'x', maxPlayers: 64, password: null, worlds: [{ id: 'big', name: 'Big', seed: 42, type: 'normal', mode: 'creative', dayLength: 420, maxPlayers: 64, mobs: true, hostile: true, economy: false }], bans: { names: [], ips: [], uids: [] }, ops: [], admin: null }));
-  srv = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DATA, ADMIN_PASSWORD: PW, MAX_PER_IP: '1000', WS_RATE: '100000', LOG_LEVEL: 'error' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  srv = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, VR_BOT_PROTECTION: process.env.VR_BOT_PROTECTION || 'off', PORT, DATA_DIR: DATA, ADMIN_PASSWORD: PW, MAX_PER_IP: '1000', WS_RATE: '100000', LOG_LEVEL: 'error' }, stdio: ['ignore', 'pipe', 'pipe'] });
   srv.stderr.on('data', d => srvErr += d);
 }
 for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/health')).ok) break; } catch { /* starting */ } await sleep(250); }
@@ -62,7 +63,7 @@ const s0 = await api('GET', '/status').catch(() => null); if (!s0 || s0.error) {
 let worldIds;
 let created = [];
 {
-  worldIds = []; for (const [name, mode, eco] of [['stress-alpha', 'creative', false], ['stress-beta', 'survival', true], ['stress-gamma', 'creative', false]]) { const r = await fetch(BASE + '/api/admin/worlds', { method: 'POST', headers: { Authorization: 'Bearer ' + PW, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, type: 'normal', mode, economy: eco, maxPlayers: 64, mobs: true, hostile: true, seed: name }) }).then(r => r.json()); worldIds.push(r.id); created.push(r.id); }
+  worldIds = []; for (const [name, mode, eco] of Array.from({ length: WORLDS }, (_, k) => ['stress-' + k, ['creative', 'survival', 'creative'][k % 3], k % 3 === 1])) { const r = await fetch(BASE + '/api/admin/worlds', { method: 'POST', headers: { Authorization: 'Bearer ' + PW, 'Content-Type': 'application/json' }, body: JSON.stringify({ name, type: 'normal', mode, economy: eco, maxPlayers: MAXP, mobs: true, hostile: true, seed: name }) }).then(r => r.json()); worldIds.push(r.id); created.push(r.id); }
   await api('POST', `/worlds/${worldIds[0]}/command`, { cmd: 'time night' });
 }
 if (!REMOTE) {
@@ -97,7 +98,7 @@ if (!REMOTE) {
   const w0 = (await api('GET', '/worlds')).find(w => w.id === worldIds[0]); await api('POST', `/worlds/${worldIds[0]}/save`); const bk = await api('POST', `/worlds/${worldIds[0]}/backup`);
   srv.kill(); await sleep(800);
   // restart from disk and make sure every edit survived (journal replay + snapshot)
-  const srv2 = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT, DATA_DIR: DATA, ADMIN_PASSWORD: PW, LOG_LEVEL: 'error' }, stdio: 'ignore' });
+  const srv2 = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, VR_BOT_PROTECTION: process.env.VR_BOT_PROTECTION || 'off', PORT, DATA_DIR: DATA, ADMIN_PASSWORD: PW, LOG_LEVEL: 'error' }, stdio: 'ignore' });
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/health')).ok) break; } catch { /* starting */ } await sleep(250); }
   const w1 = (await api('GET', '/worlds')).find(w => w.id === worldIds[0]); persistOk = w1 && w1.edits >= w0.edits - 60; console.log(`persistence         : ${w0.edits} edits live -> ${w1 ? w1.edits : '?'} after restart (backup ${bk.file ? 'ok' : 'failed'}) ${persistOk ? 'OK' : 'LOSS'}`);
   srv2.kill(); await sleep(300); fs.rmSync(DATA, { recursive: true, force: true });

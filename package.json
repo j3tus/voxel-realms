@@ -1,6 +1,6 @@
 {
   "name": "voxel-realms",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Voxel Realms - a browser voxel sandbox with an authoritative multiplayer server and admin panel",
@@ -12,7 +12,8 @@
     "test": "vitest run",
     "stress": "node test/stress.mjs",
     "bench": "node test/bench.mjs",
-    "build:wasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path wasm/worldgen/Cargo.toml && cp wasm/worldgen/target/wasm32-unknown-unknown/release/vr_worldgen.wasm shared/wasm/worldgen.wasm"
+    "build:wasm": "cargo build --release --target wasm32-unknown-unknown --manifest-path wasm/worldgen/Cargo.toml && cp wasm/worldgen/target/wasm32-unknown-unknown/release/vr_worldgen.wasm shared/wasm/worldgen.wasm",
+    "wt:cert": "node scripts/wt-cert.mjs"
   },
   "dependencies": {
     "@fastify/compress": "^9.2.2",
@@ -39,5 +40,9 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "optionalDependencies": {
+    "@fails-components/webtransport": "^1.6.12",
+    "@fails-components/webtransport-transport-http3-quiche": "^1.6.12"
   }
 }

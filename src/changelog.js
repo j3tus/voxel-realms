@@ -1,5 +1,15 @@
 // In-app change log. Dates before 2026-10-30 are reconstructed from file timestamps and chat history (approximate).
 export const CHANGELOG = [
+  { v: '1.1.0', date: '2026-12-05', title: 'Sky-island arenas, proper FPS combat, accounts and bot protection', items: [
+    'Arenas are now floating sky islands in their own worlds, more than three times the area, with a citadel, cover rings, sniper towers and bunkers; fall off and you are put back in the arena',
+    'Real FPS combat: 100 HP, head / chest / arm / leg hit zones, range falloff, recoil, spread that blooms while you spray, and aim down sights (hold right click)',
+    'First-person arms and detailed weapon models with bob, sway, recoil, magazine-swap reloads, pump and bolt cycling; much better player models with faces, gear and an aiming pose',
+    'Blood, bullet impacts and bullet holes that match the surface, damage numbers, a red arc showing where you were shot from, kill-cams and corpses',
+    'Bots are weaker and more human, find their way around cover with A* pathfinding, and hunt you across the bigger maps',
+    'Optional player accounts, optional join password and bot protection with a private developer bypass; worlds now hold up to 500 players',
+    'Desktop app: no menu bar, signed auto-updates and a version history; the game quality governor no longer gets stuck low after a background tab, and works without pointer lock',
+    'Audio overhaul: per-material block and footstep sounds, layered gunshots, stereo wildlife, adaptive reverb and a quieter default ambience; faster servers, a much smaller first download and a compact binary network protocol (no more JSON on the game socket, 55-65% less bandwidth) with optional WebTransport (HTTP/3) support; water is now one smooth continuous surface and there is a new Water Pump block that fills whole basins, the menu only offers Back to lobby on servers that have a lobby, and block icons are now proper 3D cubes with a much better inventory (descriptions, recent blocks, number-key assign, drag to rearrange)',
+  ] },
   { v: '1.0.0', date: '2026-11-01', title: 'Faster worlds, themed arenas, round lobby, apps', items: [
     'Terrain generation now runs in a Rust (WebAssembly) generator, about 6x faster than before and identical block-for-block, in the browser and on the server',
     'The server generates terrain on a background thread, so the game no longer hitches when players explore new ground',

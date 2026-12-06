@@ -1,11 +1,12 @@
 // More minigame modes layered on the Minigame engine (server/modes.js): co-op Zombies, Battle Royale, Capture the Flag,
 // Hide & Seek and a Parkour race. Each is a small subclass; modes.js keeps Gun Arena / Team Deathmatch / Gun Game / Spleef.
 import { B } from '../shared/blocks.js';
-import { WEAPONS } from '../shared/weapons.js';
+import { WEAPONS , MAX_HP } from '../shared/weapons.js';
 import { Minigame, ARENA_MODES, FPS_MODES } from './modes.js';
+const HPK = MAX_HP / 20; // environmental / mob damage below is written in the original 20-hp units
 
 export { ARENA_MODES, FPS_MODES };
-const R = 14, LOBBY = 8, END = 7, RESPAWN = 3;
+const R = 26, LOBBY = 8, END = 7, RESPAWN = 3;
 const fullAmmo = () => WEAPONS.map(x => x.mag);
 const dist2 = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
 
@@ -20,8 +21,8 @@ class RoundGame extends Minigame {
       this.t -= dt; if (this.w.ticks % 20 === 0) this.broadcastBoard(); if (this.t <= 0) this.startRound(players);
     } else if (this.state === 'play') {
       this.t -= dt;
-      if (this.respawns) for (const p of players) { const g = p.mg; if (!g.alive && g.respawnAt && now >= g.respawnAt) { g.alive = true; g.hp = 20; g.ammo = fullAmmo(); g.respawnAt = 0; this.place(p); this.sendHp(p); this.broadcastBoard(); } }
-      for (const p of players) if (p.mg.alive && this.fps && p.y < this.gy - 8 && this.kind !== 'royale') this.kill(p, null, 'void');
+      if (this.respawns) for (const p of players) { const g = p.mg; if (!g.alive && g.respawnAt && now >= g.respawnAt) { g.alive = true; g.hp = MAX_HP; g.ammo = fullAmmo(); g.respawnAt = 0; this.place(p); this.sendHp(p); this.broadcastBoard(); } }
+      for (const p of players) if (p.mg.alive && this.fps && p.y < this.gy - (this.w.meta.type === 'sky' ? 34 : 8) && this.kind !== 'royale') { if (this.w.meta.type === 'sky') this.rescue(p); else this.kill(p, null, 'void'); }
       this.playTick(players, dt, now);
       if (this.w.ticks % 20 === 0) this.broadcastBoard();
       if (this.state === 'play' && this.t <= 0) this.timeUp(players);
@@ -31,12 +32,12 @@ class RoundGame extends Minigame {
     }
   }
   resetLobby(players) {
-    for (const p of players) { const g = p.mg; g.alive = true; g.hp = 20; g.kills = 0; g.ammo = fullAmmo(); g.level = 0; this.place(p); this.sendHp(p); }
+    for (const p of players) { const g = p.mg; g.alive = true; g.hp = MAX_HP; g.kills = 0; g.ammo = fullAmmo(); g.level = 0; this.place(p); this.sendHp(p); }
     this.onLobby(); this.broadcastBoard();
   }
   startRound(players) {
     this.round++; this.state = 'play'; this.winner = ''; this.winTeam = -1; this.t = this.roundTime;
-    players.forEach((p, n) => { const g = p.mg; g.team = n % 2; g.level = 0; g.alive = true; g.hp = 20; g.kills = 0; g.deaths = 0; g.ammo = fullAmmo(); g.reloadAt = 0; g.respawnAt = 0; g.prog = 0; g.cp = 0; });
+    players.forEach((p, n) => { const g = p.mg; g.team = n % 2; g.level = 0; g.alive = true; g.hp = MAX_HP; g.kills = 0; g.deaths = 0; g.ammo = fullAmmo(); g.reloadAt = 0; g.respawnAt = 0; g.prog = 0; g.cp = 0; });
     this.onStart(players); players.forEach((p, n) => { this.place(p, n); this.sendHp(p); });
     this.w.system(`${this.title} round ${this.round} started!`); this.broadcastBoard();
   }
@@ -53,7 +54,7 @@ export class Zombies extends RoundGame {
   onLobby() { this.w.sim.clear(); }
   nextWave() {
     this.wave++; this.toSpawn = Math.min(48, 3 + 2 * this.wave); this.spawnT = 2.5; this.rest = 0;
-    for (const p of this.list()) { const g = p.mg; if (!g.alive) { g.alive = true; this.place(p); } g.hp = Math.min(20, g.hp + 10); g.ammo = fullAmmo(); this.sendHp(p); this.w.send(p, { t: 'toast', text: `Wave ${this.wave}!` }); }
+    for (const p of this.list()) { const g = p.mg; if (!g.alive) { g.alive = true; this.place(p); } g.hp = Math.min(MAX_HP, g.hp + 10 * HPK); g.ammo = fullAmmo(); this.sendHp(p); this.w.send(p, { t: 'toast', text: `Wave ${this.wave}!` }); }
     this.broadcastBoard();
   }
   zombiesAlive() { let n = 0; for (const m of this.w.sim.mobs.values()) if (m.type === 'zombie') n++; return n; }
@@ -69,7 +70,7 @@ export class Zombies extends RoundGame {
     if (!players.some(p => p.mg.alive)) this.endRound(`Survived ${this.wave - 1} wave${this.wave === 2 ? '' : 's'}`);
   }
   mobDamage(p, n) {
-    const g = p.mg; if (!g?.alive || this.state !== 'play') return; g.hp = Math.max(0, g.hp - n); this.w.send(p, { t: 'dmg', n: 0, kx: 0, kz: 0 }); this.sendHp(p);
+    const g = p.mg; if (!g?.alive || this.state !== 'play') return; g.hp = Math.max(0, g.hp - n * HPK); this.w.send(p, { t: 'dmg', n: 0, kx: 0, kz: 0, amt: n * HPK }); this.sendHp(p);
     if (g.hp <= 0) { g.alive = false; g.deaths++; this.w.broadcast({ t: 'kill', killer: '', victim: p.name, weapon: 'zombie' }); this.broadcastBoard(); }
   }
   mobKilled(p) { if (this.state !== 'play') return; p.mg.kills++; this.w.addCoins(p, 2, 'earned'); }
@@ -91,7 +92,7 @@ export class Royale extends RoundGame {
   playTick(players, dt) {
     this.zone.r = this.zoneRadius(); this.zoneT += dt;
     if (this.zoneT >= 1) { this.zoneT = 0; const stage = 1 + Math.floor((this.roundTime - this.t) / 80);
-      for (const p of players) { const g = p.mg; if (!g.alive) continue; if (dist2(p.x, p.z, this.zone.x, this.zone.z) > this.zone.r) { g.hp = Math.max(0, g.hp - stage); this.sendHp(p); this.w.send(p, { t: 'dmg', n: 0, kx: 0, kz: 0 }); if (g.hp <= 0) this.kill(p, null, 'zone'); } else if (g.hp < 20 && this.w.ticks % 100 === 0) { g.hp++; this.sendHp(p); } } }
+      for (const p of players) { const g = p.mg; if (!g.alive) continue; if (dist2(p.x, p.z, this.zone.x, this.zone.z) > this.zone.r) { g.hp = Math.max(0, g.hp - stage * HPK); this.sendHp(p); this.w.send(p, { t: 'dmg', n: 0, kx: 0, kz: 0 }); if (g.hp <= 0) this.kill(p, null, 'zone'); } else if (g.hp < 20 && this.w.ticks % 100 === 0) { g.hp++; this.sendHp(p); } } }
     const alive = players.filter(p => p.mg.alive); if (players.length >= 2 && alive.length <= 1) this.endRound(alive[0]?.name || 'nobody');
   }
   timeUp(players) { const a = players.filter(p => p.mg.alive).sort((x, y) => y.mg.hp - x.mg.hp); this.endRound(a[0]?.name || ''); }
@@ -135,7 +136,7 @@ export class Hide extends RoundGame {
     for (let i = 0; i < 26; i++) { const x = Math.floor((rnd() * 2 - 1) * (R - 3)), z = Math.floor((rnd() * 2 - 1) * (R - 3)), h = 2 + Math.floor(rnd() * 3); for (let y = 0; y < h; y++) this.w.setBlock(this.cx + x, this.gy + y, this.cz + z, B.DARK_PLANKS); } }
   gunLock(p) { return this.state === 'play' && this.phase === 'seek' && p.id === this.seeker ? 0 : -2; } // seeker: pistol only; hiders are unarmed
   canHit() { return true; }
-  damage(q, n, by, head, wname) { super.damage(q, 20, by, head, wname); } // any hit tags a hider
+  damage(q, n, by, head, wname, zone, pt) { super.damage(q, MAX_HP, by, head, wname, zone, pt); } // any hit tags a hider
   onStart(players) { this.seeker = players[Math.floor(Math.random() * players.length)].id; this.phase = 'hide'; this.hideT = 15; this.start = null; this.w.system(`${players.find(p => p.id === this.seeker).name} is the seeker! Hiders have 15 seconds.`); for (const p of players) p.mg.team = p.id === this.seeker ? 1 : 0; }
   onLobby() { this.phase = 'lobby'; this.seeker = null; }
   playTick(players, dt) {
@@ -161,7 +162,7 @@ export class Snd extends RoundGame {
   near(p) { return dist2(p.x, p.z, this.site[0], this.site[2]) < 2.8 && Math.abs(p.y - this.gy) < 2.5; }
   onStart() { this.score = [0, 0]; this.freshRound(); }
   freshRound() { this.rs = 'live'; this.rt = 90; this.post = 0; this.bomb = { st: 'none', t: 0, pl: 0, df: 0 }; }
-  newRound() { const players = this.list(); this.freshRound(); players.forEach((p, n) => { const g = p.mg; g.alive = true; g.hp = 20; g.ammo = fullAmmo(); g.reloadAt = 0; g.respawnAt = 0; this.place(p, n); this.sendHp(p); }); this.w.system(`Round ${this.score[0] + this.score[1] + 1} - RED attacks, BLUE defends. First to 4.`); this.broadcastBoard(); }
+  newRound() { const players = this.list(); this.freshRound(); players.forEach((p, n) => { const g = p.mg; g.alive = true; g.hp = MAX_HP; g.ammo = fullAmmo(); g.reloadAt = 0; g.respawnAt = 0; this.place(p, n); this.sendHp(p); }); this.w.system(`Round ${this.score[0] + this.score[1] + 1} - RED attacks, BLUE defends. First to 4.`); this.broadcastBoard(); }
   roundEnd(team, why) {
     if (this.rs !== 'live') return; this.rs = 'post'; this.post = 5; this.score[team]++;
     this.w.system(`${team === 0 ? 'RED (attackers)' : 'BLUE (defenders)'} win the round: ${why}  [${this.score[0]} - ${this.score[1]}]`);
@@ -262,7 +263,7 @@ export class Td extends Zombies {
   onLobby() { this.clearBuilt(); this.w.sim.clear(); }
   nextWave() {
     this.wave++; if (this.wave > TD_WAVES) return; this.toSpawn = 4 + 3 * this.wave; this.spawnT = 3; this.rest = 0;
-    for (const p of this.list()) { const g = p.mg; if (!g.alive) { g.alive = true; g.respawnAt = 0; this.place(p); } g.ammo = fullAmmo(); g.hp = 20; this.sendHp(p); this.w.send(p, { t: 'toast', text: `Wave ${this.wave}/${TD_WAVES}` }); }
+    for (const p of this.list()) { const g = p.mg; if (!g.alive) { g.alive = true; g.respawnAt = 0; this.place(p); } g.ammo = fullAmmo(); g.hp = MAX_HP; this.sendHp(p); this.w.send(p, { t: 'toast', text: `Wave ${this.wave}/${TD_WAVES}` }); }
     this.broadcastBoard();
   }
   mobDamage(p, n) { const g = p.mg; const was = g?.alive; super.mobDamage(p, n); if (was && !g.alive) g.respawnAt = Date.now() + 5000; }

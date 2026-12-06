@@ -1,5 +1,5 @@
 // Runs all 11 bot games at once with one human each for N seconds (default 210). Server:  ADMIN_PASSWORD=testtoken123 MAX_PER_IP=60 PORT=8116 DATA_DIR=$(mktemp -d) npm start   then  node test/soak/all-modes.cjs 210
-const WS=require('ws'); const A={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const U='http://127.0.0.1:8116';
+const WS=require('../wsbin.cjs'); const A={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const U='http://127.0.0.1:8116';
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)); let fails=0; const ok=(n,c,x='')=>{ console.log(c?'PASS':'FAIL',n,x); if(!c) fails++; };
 const modes={pvp:'gunarena',tdm:'teamdeathmatch',gungame:'gungame',zombies:'zombies',raid:'bossraid',td:'towerdefence',royale:'battleroyale',hide:'hideandseek',ctf:'capturetheflag',snd:'searchanddestroy',bedwars:'bedwars'};
 (async()=>{ await fetch(U+'/api/admin/hub',{method:'POST',headers:A,body:'{}'}); await sleep(1500);

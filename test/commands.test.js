@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { decodeServer } from '../shared/binproto.js';
 import { GameWorld } from '../server/world.js';
 
 const cfg = { enabled: true, skill: 'normal', density: 1, capDensity: 1 };
 const rooms = [{ id: 'r1', name: 'Team Deathmatch #2', mode: 'tdm', players: 3, bots: 2, max: 16, state: 'lobby', time: 0, source: 'auto' }, { id: 'full', name: 'Gun Arena', mode: 'pvp', players: 16, bots: 0, max: 16, state: 'play', time: 90, source: 'base' }];
 const hooks = { log() {}, event() {}, motd: () => '', save() {}, worlds: () => [], botsCfg: () => cfg, rooms: () => rooms, capacity: () => ({ level: 'ok', maxRoom: 12, free: 20, used: 4, budget: 24, scale: 1, reasons: [], botDensity: 1 }) };
-const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); }, close() {}, terminate() {} }; };
+const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); else if (s && s[0] !== 3) { const m = decodeServer(new Uint8Array(s)); if (m) sent.push(m); } }, close() {}, terminate() {} }; };
 function world(mode, meta = {}) {
   const w = new GameWorld({ id: 't', name: 't', seed: 11, type: 'flat', mode, economy: false, mobs: false, maxPlayers: 16, ...meta }, null, hooks);
   const [sx, , sz] = w.spawn; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) w.chunk(Math.floor(sx / 16) + a, Math.floor(sz / 16) + b);

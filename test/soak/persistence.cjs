@@ -1,9 +1,9 @@
 // Restart persistence test. Spawns its own server (port 8111):  node test/soak/persistence.cjs $(mktemp -d)   (run from the repo root)
-const WS=require('ws'); const {spawn,execSync}=require('child_process'); const fs=require('fs');
+const WS=require('../wsbin.cjs'); const {spawn,execSync}=require('child_process'); const fs=require('fs');
 const D=process.argv[2], PORT=8111, U='http://127.0.0.1:'+PORT; const H={Authorization:'Bearer testtoken123','Content-Type':'application/json'};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)); let fails=0; const ok=(n,c,x='')=>{ console.log(c?'PASS':'FAIL',n,x); if(!c) fails++; };
 const api=async(m,p,b)=>{ const r=await fetch(U+'/api/admin'+p,{method:m,headers:b?H:{Authorization:H.Authorization},body:b?JSON.stringify(b):undefined}); return r.json().catch(()=>({})); };
-let proc; const start=async()=>{ proc=spawn('node',['server/index.js'],{cwd:process.cwd(),env:{...process.env,ADMIN_PASSWORD:'testtoken123',PORT:String(PORT),DATA_DIR:D,MAX_PER_IP:'40'},stdio:'ignore'}); for(let i=0;i<40;i++){ await sleep(500); try{ if((await fetch(U+'/api/health')).ok) return; }catch{} } throw new Error('no start'); };
+let proc; const start=async()=>{ proc=spawn('node',['server/index.js'],{cwd:process.cwd(),env:{...process.env,ADMIN_PASSWORD:'testtoken123',VR_BOT_PROTECTION:'off',PORT:String(PORT),DATA_DIR:D,MAX_PER_IP:'40'},stdio:'ignore'}); for(let i=0;i<40;i++){ await sleep(500); try{ if((await fetch(U+'/api/health')).ok) return; }catch{} } throw new Error('no start'); };
 const stop=async()=>{ proc.kill('SIGTERM'); await sleep(2500); };
 const join=(w,n)=>new Promise(res=>{ const ws=new WS('ws://127.0.0.1:'+PORT+'/ws/'+w); const r={ws,chat:[]}; ws.on('open',()=>ws.send(JSON.stringify({t:'hello',name:n,uid:'u-'+n,skin:{}}))); ws.on('message',d=>{ try{ const m=JSON.parse(d); if(m.t==='chat'&&m.sys) r.chat.push(m.text); }catch{} }); setTimeout(()=>res(r),900); });
 (async()=>{

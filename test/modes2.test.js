@@ -1,9 +1,10 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { decodeServer } from '../shared/binproto.js';
 import { GameWorld } from '../server/world.js';
-import { WEAPONS } from '../shared/weapons.js';
+import { WEAPONS, MAX_HP } from '../shared/weapons.js';
 
 const hooks = { log() {}, event() {}, motd: () => '', save() {} };
-const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); }, close() {}, terminate() {} }; };
+const fakeWs = () => { const sent = []; return { readyState: 1, bufferedAmount: 0, sent, send(s) { if (typeof s === 'string') sent.push(JSON.parse(s)); else if (s && s[0] !== 3) { const m = decodeServer(new Uint8Array(s)); if (m) sent.push(m); } }, close() {}, terminate() {} }; };
 function game(mode, n = 2, meta = {}) {
   const w = new GameWorld({ id: 't', name: 't', seed: 7, type: mode === 'royale' ? 'normal' : 'flat', mode, economy: false, mobs: ['zombies', 'raid', 'td'].includes(mode), bots: 0, ...meta }, null, hooks);
   const [sx, , sz] = w.spawn; for (let a = -4; a <= 4; a++) for (let b = -4; b <= 4; b++) w.chunk((Math.floor(sx / 16)) + a, (Math.floor(sz / 16)) + b);
@@ -25,8 +26,8 @@ describe('zombies (co-op waves)', () => {
   it('bullets do not hurt teammates and zombie hits drain player health', () => {
     const { w, ps } = game('zombies', 2); const [a, b] = ps.map(x => x.p); tickFor(w, 9); expect(w.mg.state).toBe('play');
     const { cx, cz, gy } = w.mg; a.x = cx - 5.5; a.y = gy; a.z = cz + 3.5; b.x = cx - 1.5; b.y = gy; b.z = cz + 3.5;
-    w.handle(a, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(b.mg.hp).toBe(20);
-    w.mg.mobDamage(b, 3); expect(b.mg.hp).toBe(17);
+    w.handle(a, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(b.mg.hp).toBe(MAX_HP);
+    w.mg.mobDamage(b, 3); expect(b.mg.hp).toBe(MAX_HP - 15); // 3 hearts x5
   });
 });
 
@@ -63,7 +64,7 @@ describe('capture the flag', () => {
   });
   it('friendly fire is off in CTF', () => {
     const { w, ps } = game('ctf', 3); tickFor(w, 9); const [a, b, c] = ps.map(x => x.p); const mate = [b, c].find(x => x.mg.team === a.mg.team);
-    if (!mate) return; const { cx, cz, gy } = w.mg; a.x = cx - 5.5; a.y = gy; a.z = cz + 3.5; mate.x = cx - 1.5; mate.y = gy; mate.z = cz + 3.5; w.handle(a, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(mate.mg.hp).toBe(20);
+    if (!mate) return; const { cx, cz, gy } = w.mg; a.x = cx - 5.5; a.y = gy; a.z = cz + 3.5; mate.x = cx - 1.5; mate.y = gy; mate.z = cz + 3.5; w.handle(a, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(mate.mg.hp).toBe(MAX_HP);
   });
 });
 
@@ -75,7 +76,7 @@ describe('hide & seek', () => {
     const { cx, cz, gy } = w.mg; seeker.x = cx - 5.5; seeker.y = gy; seeker.z = cz + 3.5; hiders[0].x = cx - 1.5; hiders[0].y = gy; hiders[0].z = cz + 3.5;
     w.handle(seeker, { t: 'shoot', w: 0, dx: 1, dy: 0, dz: 0 }); expect(hiders[0].mg.alive).toBe(true); // can't shoot yet
     seeker.x = w.mg.start[0]; seeker.z = w.mg.start[2]; tickFor(w, 16); expect(w.mg.phase).toBe('seek'); expect(last(ps.find(x => x.p === seeker).ws, 'hp').gw).toBe(0);
-    seeker.x = cx - 5.5; seeker.y = gy; seeker.z = cz + 3.5; hiders[0].x = cx - 1.5; hiders[0].y = gy; hiders[0].z = cz + 3.5; hiders[1].x = cx + 12; hiders[1].z = cz + 12;
+    seeker.x = cx - 5.5; seeker.y = gy + 40; seeker.z = cz + 3.5; hiders[0].x = cx - 1.5; hiders[0].y = gy + 40; hiders[0].z = cz + 3.5; hiders[1].x = cx + 12; hiders[1].z = cz + 12;
     w.handle(seeker, { t: 'shoot', w: 0, dx: 1, dy: 0, dz: 0 }); expect(hiders[0].mg.alive).toBe(false); expect(w.mg.state).toBe('play');
     w.handle(hiders[1], { t: 'shoot', w: 0, dx: 1, dy: 0, dz: 0 }); expect(hiders[1].mg.ammo[0]).toBe(WEAPONS[0].mag); // hiders can't fire
     w.mg.kill(hiders[1], seeker, 'Pistol'); tickFor(w, 1); expect(w.mg.state).toBe('end'); expect(w.mg.winner).toBe(seeker.name);
@@ -193,7 +194,7 @@ describe('search & destroy', () => {
     const { w, att, def } = start(); const m = w.mg;
     for (let r = 0; r < 4; r++) { for (const d of def) { d.mg.alive = true; w.mg.kill(d, att[0], 'Rifle'); } tickFor(w, 1); if (m.state === 'play') tickFor(w, 6); }
     expect(m.score[0]).toBe(4); expect(m.state).toBe('end'); expect(m.winner).toBe('RED TEAM');
-    const { w: w2, att: a2 } = start(); const { cx, cz, gy } = w2.mg; a2[0].x = cx - 5.5; a2[0].y = gy; a2[0].z = cz + 3.5; a2[1].x = cx - 1.5; a2[1].y = gy; a2[1].z = cz + 3.5; w2.handle(a2[0], { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(a2[1].mg.hp).toBe(20);
+    const { w: w2, att: a2 } = start(); const { cx, cz, gy } = w2.mg; a2[0].x = cx - 5.5; a2[0].y = gy; a2[0].z = cz + 3.5; a2[1].x = cx - 1.5; a2[1].y = gy; a2[1].z = cz + 3.5; w2.handle(a2[0], { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(a2[1].mg.hp).toBe(MAX_HP);
   });
 });
 
@@ -219,7 +220,7 @@ describe('boss raid', () => {
   it('spawns a boss scaled to the party, hits hard, enrages through phases with minions, and dies for a win', () => {
     const { w, ps } = game('raid', 2); const [a, b] = ps.map(x => x.p); tickFor(w, 9); const m = w.mg; expect(m.state).toBe('play');
     const boss = [...w.sim.mobs.values()].find(x => x.type === 'boss'); expect(boss).toBeTruthy(); expect(m.bossMax).toBe(400); expect(m.snapshot().boss).toMatchObject({ hp: 400, max: 400, phase: 0 });
-    a.mg.hp = 20; a.x = boss.x - 1.5; a.y = m.gy; a.z = boss.z; b.x = m.cx - 10; b.y = m.gy; b.z = m.cz; tickFor(w, 2); expect(a.mg.hp).toBeLessThanOrEqual(14); expect((20 - a.mg.hp) % 6).toBe(0); // 6 damage per swing
+    a.mg.hp = MAX_HP; a.x = boss.x - 1.5; a.y = m.gy; a.z = boss.z; b.x = m.cx - 10; b.y = m.gy; b.z = m.cz; tickFor(w, 2); expect(a.mg.hp).toBeLessThanOrEqual(MAX_HP - 30); expect((MAX_HP - a.mg.hp) % 30).toBe(0); // 6 (x5 on the 100-hp scale) damage per swing
     boss.hp = 250; tickFor(w, 1); expect(m.phase).toBe(1); expect(boss.spd).toBeGreaterThan(1); boss.hp = 90; tickFor(w, 1); expect(m.phase).toBe(2); tickFor(w, 8); expect([...w.sim.mobs.values()].some(x => x.type === 'zombie')).toBe(true);
     const r = w.sim.hit(boss.id, 9999, 0, 0); expect(r.killed).toBe(true); m.mobKilled(b, r.m); tickFor(w, 1); expect(m.state).toBe('end'); expect(m.winner).toBe('BOSS DEFEATED'); expect(b.mg.kills).toBeGreaterThanOrEqual(5);
   });
@@ -230,7 +231,7 @@ describe('boss raid', () => {
     a.mg.respawnAt = 0; b.mg.respawnAt = 0; tickFor(w, 1); expect(m.state).toBe('end'); expect(m.winner).toBe('The boss wins');
   });
   it('bullets actually hit the tall boss (real hit-box)', () => {
-    const { w, ps } = game('raid', 2); const a = ps[0].p; tickFor(w, 9); const m = w.mg, boss = [...w.sim.mobs.values()].find(x => x.type === 'boss');
+    vi.spyOn(Math, 'random').mockImplementation(() => .5); const { w, ps } = game('raid', 2); const a = ps[0].p; tickFor(w, 9); const m = w.mg, boss = [...w.sim.mobs.values()].find(x => x.type === 'boss');
     a.x = boss.x - 6; a.y = m.gy; a.z = boss.z; w.sim.clear('zombie'); const hp0 = boss.hp; w.handle(a, { t: 'shoot', w: 1, dx: 1, dy: 0, dz: 0 }); expect(boss.hp).toBeLessThan(hp0);
   });
 });
@@ -238,7 +239,7 @@ describe('boss raid', () => {
 describe('tower defence', () => {
   const startTd = (n = 2) => { const { w, ps } = game('td', n); const P = ps.map(x => x.p); tickFor(w, 9); const m = w.mg; for (const p of P) { p.x = m.cx + .5 - 11; p.z = m.cz + 13.2; p.y = m.gy; } return { w, ps, P, m }; };
   it('zombies march on the core (not the players) and wear it down', () => {
-    const { w, m } = startTd(); expect(m.state).toBe('play'); expect(m.wave).toBe(1); expect(w.sim.goal).toBeTruthy(); tickFor(w, 20); expect(m.core).toBeLessThan(100); expect(m.core).toBeGreaterThan(0); expect(m.state).toBe('play'); expect(m.snapshot()).toMatchObject({ wave: 1, maxWave: 10 });
+    const { w, m } = startTd(); w.time = .85; expect(m.state).toBe('play'); expect(m.wave).toBe(1); expect(w.sim.goal).toBeTruthy(); tickFor(w, 32); expect(m.core).toBeLessThan(100); expect(m.core).toBeGreaterThan(0); expect(m.state).toBe('play'); expect(m.snapshot()).toMatchObject({ wave: 1, maxWave: 10 });
   });
   it('gold block builds a turret for coins (refused when broke), turrets shoot and pay out kills, barricades are free', () => {
     const { w, ps, P, m } = startTd(); const a = P[0], wal = w.wallet(a); wal.coins = 60; const tx = m.cx - 3, tz = m.cz + 8; a.x = tx + .5; a.z = tz - 2; a.y = m.gy;

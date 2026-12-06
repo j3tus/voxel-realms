@@ -30,17 +30,23 @@ const DEFAULT_CONFIG = () => ({
   name: 'Voxel Realms Server', motd: 'Welcome! Build something great.', maxPlayers: 16, password: null,
   worlds: [{ id: 'main', name: 'Overworld', seed: (Math.random() * 1e9) | 0, type: 'normal', mode: 'creative', dayLength: 420, economy: false, mobs: true, hostile: true, maxPlayers: 16 }],
   bans: { names: [], ips: [], uids: [] }, ops: [], admin: null,
+  botGuard: { mode: 'enforce', bits: 16, secret: crypto.randomBytes(24).toString('hex') }, // see server/botguard.js
+  auth: { mode: 'open', registration: true }, // 'open' = anyone can join (public); 'accounts' = login required. The join password is a separate, optional layer.
   mutes: [], rooms: [], bots: { enabled: true, skill: 'normal', density: 1 }, maintenance: { on: false, msg: 'The server is under maintenance. Please try again soon.' }, allowlist: { on: false, names: [] },
 });
 
 /** Loads config. Returns { config, newToken } - newToken is set only when an admin password was generated on this run. */
 export function loadConfig() {
   let config; try { config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { config = DEFAULT_CONFIG(); }
-  config = { ...DEFAULT_CONFIG(), ...config }; let newToken = null;
+  const hadGuard = !!config.botGuard; config = { ...DEFAULT_CONFIG(), ...config }; let newToken = null;
+  config.botGuard = { mode: 'enforce', bits: 16, ...config.botGuard }; if (!config.botGuard.secret) config.botGuard.secret = crypto.randomBytes(24).toString('hex');
+  config.auth = { mode: 'open', registration: true, ...(config.auth || {}) };
+  if (process.env.AUTH_MODE === 'open' || process.env.AUTH_MODE === 'accounts') config.auth.mode = process.env.AUTH_MODE;
+  if (process.env.AUTH_REGISTRATION === '0') config.auth.registration = false;
   const envPw = process.env.ADMIN_PASSWORD || process.env.ADMIN_TOKEN;
   if (envPw) config.admin = hashToken(envPw);
   else if (!config.admin) { newToken = crypto.randomBytes(12).toString('base64url'); config.admin = hashToken(newToken); } // first start: a random password is printed once
-  saveConfig(config); return { config, newToken };
+  saveConfig(config); return { config, newToken, newBypass: hadGuard ? null : config.botGuard.secret };
 }
 export function saveConfig(config) { atomicWrite(CONFIG_FILE, JSON.stringify(config, null, 2)); try { fs.chmodSync(CONFIG_FILE, 0o600); } catch { /* windows */ } }
 

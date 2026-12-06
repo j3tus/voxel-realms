@@ -36,6 +36,7 @@ export function createWorldGen(seed, gen = {}) {
     const base = fbm2(x * .0035, z * .0035, 4, 1);
     const mnt = Math.pow(Math.max(0, fbm2(x * .008 + 100, z * .008 + 100, 4, 2) - .45) * 2.2, 1.6);
     let h = 16 + (base - .35) * 40 + mnt * 42 + fbm2(x * .04, z * .04, 3, 3) * 5;
+    if (type === 'sky') return 2; // void world: nothing but sky (arena modes build a floating island)
     if (type === 'flat') h = 24 + fbm2(x * .05, z * .05, 2, 3) * 1.5;
     else if (type === 'mountains') h = SEA + (h - SEA) * 1.7 + 4;
     else if (type === 'islands') h -= 10;
@@ -45,6 +46,7 @@ export function createWorldGen(seed, gen = {}) {
   /** Returns { data: Uint8Array(CS*CS*CH), maxY } for the chunk. Index = x + 16*(z + 16*y). */
   function genChunk(cx, cz) {
     const data = new Uint8Array(CS * CS * CH); let maxY = 0;
+    if (type === 'sky') return { data, maxY: 0 };
     const I = (x, y, z) => x + 16 * (z + 16 * y);
     for (let lz = 0; lz < CS; lz++) for (let lx = 0; lx < CS; lx++) {
       const wx = cx * CS + lx, wz = cz * CS + lz, h = terrainH(wx, wz);
@@ -79,6 +81,7 @@ export function createWorldGen(seed, gen = {}) {
 
   /** First dry land near the origin, used for spawning. */
   function findSpawn() {
+    if (type === 'sky') return [.5, 61, .5]; // arena floor is built at y=60
     for (let r = 0; r < 400; r += 8) for (let a = 0; a < (r ? 12 : 1); a++) {
       const x = Math.round(Math.cos(a / 12 * 6.283) * r), z = Math.round(Math.sin(a / 12 * 6.283) * r), h = terrainH(x, z);
       if (h > SEA + 2 && h < 44) return [x + .5, h + 3, z + .5];

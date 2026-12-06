@@ -4,7 +4,7 @@ import { meshChunk } from '../shared/mesher.js';
 import { CS, CH, B } from '../shared/blocks.js';
 import { MobSim, MOB } from '../shared/mobs.js';
 import { newEconomy, sell, buy, quoteBuy, sellPrice, buyPrice, tickEconomy, genBounties, BASE } from '../shared/economy.js';
-import { parseGame } from '../server/protocol.js';
+import { parseGameObject } from '../server/protocol.js';
 
 describe('worldgen', () => {
   it('is deterministic for a seed and differs between seeds', () => {
@@ -66,10 +66,25 @@ describe('mob simulation', () => {
 });
 
 describe('protocol validation', () => {
-  const p = o => parseGame(JSON.stringify(o));
+  const p = o => parseGameObject(o);
   it('accepts well-formed messages', () => { expect(p({ t: 'block', x: 1, y: 2, z: 3, id: 5 })).toBeTruthy(); expect(p({ t: 'chat', text: 'hi' })).toBeTruthy(); expect(p({ t: 'pos', x: 1, y: 2, z: 3 })).toBeTruthy(); });
   it('rejects malformed, oversized and hostile input', () => {
-    expect(parseGame('not json')).toBeNull(); expect(p({ t: 'block', x: 1.5, y: 2, z: 3, id: 5 })).toBeNull(); expect(p({ t: 'block', x: 1, y: 2, z: 3, id: 999 })).toBeNull();
+    expect(parseGameObject(null)).toBeNull(); expect(p({ t: 'block', x: 1.5, y: 2, z: 3, id: 5 })).toBeNull(); expect(p({ t: 'block', x: 1, y: 2, z: 3, id: 999 })).toBeNull();
     expect(p({ t: 'chat', text: 'x'.repeat(500) })).toBeNull(); expect(p({ t: 'trade', action: 'steal', id: 1, n: 1 })).toBeNull(); expect(p({ t: 'trade', action: 'buy', id: 1, n: 100000 })).toBeNull(); expect(p({ t: 'nope' })).toBeNull();
+  });
+});
+
+describe('water surface', () => {
+  const empty = () => new Uint8Array(CS * CS * CH), one = d => [null, null, null, null, d, null, null, null, null], I = (x, y, z) => x + 16 * (z + 16 * y);
+  it('is one continuous surface: water-top vertices at the same x,z share one height, even across different flow levels', () => {
+    const d = empty(); for (let x = 2; x < 12; x++) for (let z = 2; z < 12; z++) { const lvl = 1 + ((x * 3 + z * 5) % 7); d[I(x, 10, z)] = lvl === 8 ? B.WATER : 32 + lvl; d[I(x, 9, z)] = B.STONE; } // a patchwork of flow levels over stone
+    d[I(5, 10, 5)] = B.WATER; d[I(6, 10, 5)] = B.WATER;
+    const m = meshChunk(one(d), 20), p = m.W.pos || m.W.positions || m.W.p; expect(p).toBeTruthy();
+    const tops = new Map(); for (let i = 0; i < p.length; i += 3) { const y = p[i + 1]; if (y % 1 === 0) continue; const k = p[i] + ',' + p[i + 2]; (tops.get(k) || tops.set(k, new Set()).get(k)).add(+y.toFixed(4)); }
+    expect(tops.size).toBeGreaterThan(50); for (const [, ys] of tops) expect(ys.size).toBe(1); // no two different heights at one corner => no steps, no cracks
+  });
+  it('a flat lake stays flat', () => {
+    const d = empty(); for (let x = 2; x < 11; x++) for (let z = 2; z < 11; z++) { const rim = x === 2 || z === 2 || x === 10 || z === 10; d[I(x, 10, z)] = rim ? B.STONE : B.WATER; d[I(x, 9, z)] = B.STONE; } // a lake bordered by land
+    const m = meshChunk(one(d), 20), p = m.W.pos || m.W.positions || m.W.p, ys = new Set(); for (let i = 1; i < p.length; i += 3) if (p[i] % 1 !== 0) ys.add(+p[i].toFixed(4)); expect([...ys]).toEqual([10.88]);
   });
 });
