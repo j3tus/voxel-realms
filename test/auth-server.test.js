@@ -11,7 +11,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function boot(port, env) {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-authsrv-')); const p = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(port), DATA_DIR: data, ADMIN_PASSWORD: 'test-admin-password-123', LOG_LEVEL: 'error', MAX_PER_IP: '100', WS_RATE: '1000', VR_BOT_PROTECTION: 'off', ...env }, stdio: 'ignore' });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(`http://127.0.0.1:${port}/api/health`)).ok) break; } catch { /* starting */ } await sleep(150); }
-  return { port, data, stop() { p.kill(); fs.rmSync(data, { recursive: true, force: true }); } };
+  return { port, data, stop() { p.kill(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); } };
 }
 const post = (port, p, body) => fetch(`http://127.0.0.1:${port}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async r => ({ status: r.status, j: await r.json() }));
 const join = (port, hello) => new Promise(res => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/main`); let out = { init: null, kick: null }; ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', ...hello }))); ws.on('message', (d, bin) => { if (bin) return; const m = JSON.parse(d); if (m.t === 'init') { out.init = m; res({ ...out, ws }); } if (m.t === 'kick') out.kick = m.reason; }); ws.on('close', () => res({ ...out, ws })); setTimeout(() => res({ ...out, ws }), 4000); });

@@ -22,7 +22,7 @@ run('WebTransport transport', () => {
     for (let i = 0; i < 80; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) break; } catch { /* starting */ } await sleep(150); }
     await sleep(800); info = await (await fetch(`http://127.0.0.1:${PORT}/api/info`)).json();
   }, 30000);
-  afterAll(() => { proc?.kill(); fs.rmSync(data, { recursive: true, force: true }); });
+  afterAll(() => { proc?.kill(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); });
 
   it('is advertised in /api/info with a pinnable certificate hash', () => { expect(info.wt.port).toBe(WT); expect(info.wt.hash).toMatch(/^[0-9a-f]{64}$/); });
 
