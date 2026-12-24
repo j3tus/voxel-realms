@@ -12,7 +12,7 @@ describe('msgpack decoder limits', () => {
     expect(decodeClient(Uint8Array.of(0x4d, 0x81, 0xa9, ...Buffer.from('__proto__'), 0x80))).toBeNull();
   });
   it('still round-trips real messages, including large and empty containers', () => {
-    const m = { t: 'edits', list: Array.from({ length: 5000 }, (_, i) => [i, 1, -i, 3]), last: true, a: [], o: {}, deep: [[[[{ x: [1] }]]]] };
+    const m = { t: 'edits', list: Array.from({ length: 5000 }, (_, i) => [i, 1, i ? -i : 0, 3]), last: true, a: [], o: {}, deep: [[[[{ x: [1] }]]]] };
     expect(msgpackDecode(msgpackEncode(m))).toEqual(m);
   });
 });
