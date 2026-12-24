@@ -14,7 +14,9 @@ seeded from `launcher/config.json` (edit it to ship your own default server).
 Everything builds in CI: Actions -> *apps* -> Run workflow (installers for the three desktop systems + an Android APK as artifacts).
 Desktop: no menu bar (macOS keeps the standard app menu); shortcuts Ctrl/Cmd+Shift+S = switch server, Ctrl/Cmd+R = reload, F11 = fullscreen. The app auto-updates (see "Auto-update" below). The mobile app is locked to landscape and the game's touch controls take over; the page gets `?app=1` so it can tell it is running inside an app.
 
-Status: built by CI for every release. Not tested on every platform, and not code signed, so systems may warn before the first run.
+Status: built by CI for every release. Not tested on every platform, and the desktop installers are not code signed, so systems may warn before the first run.
+
+Android: release APKs are signed with the key in the `ANDROID_KEYSTORE_BASE64` and `ANDROID_KEYSTORE_PASSWORD` repository secrets, so a new version installs over the old one. Keep a copy of that key: without it, everyone has to uninstall before updating. Forks without the secrets get a debug-signed APK. Anyone with an APK from v1.2.3 or earlier (debug-signed) has to uninstall it once.
 Not done yet: code signing / notarisation, store listings, app icons for Android/iOS (default Capacitor art; `desktop/icon.png` is the source icon).
 
 ## Releasing (GitHub)

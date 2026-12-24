@@ -21,6 +21,8 @@ import { planAutoRooms, fitCustomGame, MODE_TITLE, ROOM_MODES } from './rooms.js
 import { parseGameObject, HelloMsg } from './protocol.js';
 import { decodeClient, encodeServer } from '../shared/binproto.js';
 import { startWebTransport } from './wt.js';
+import { createThrottle } from './throttle.js';
+import { isPrivateIp } from './net.js';
 import { createIdentity } from './identity.js';
 import { guardData } from './dataguard.js';
 import { PROTOCOL, DATA_FORMAT, checkProtocol, channelOf } from '../shared/version.js';
@@ -116,7 +118,7 @@ function createRoom({ mode, name, players, bots, skill, source = 'player', owner
     if ([...worlds.values()].filter(w => w.meta.ephemeral).length >= 16) return { error: 'Too many custom games are running - try again soon.' };
   }
   const fit = fitCustomGame({ players, bots }, capacity(), { force: force || source === 'admin' }); if (fit.error) return fit;
-  let id = forcedId; if (!id || worlds.has(id)) do { id = (source === 'auto' ? 'r' : source === 'admin' ? 'a' : 'g') + Math.random().toString(36).slice(2, 6); } while (worlds.has(id));
+  let id = forcedId; if (!id || worlds.has(id)) do { id = (source === 'auto' ? 'r' : source === 'admin' ? 'a' : 'g') + crypto.randomInt(36 ** 6).toString(36).padStart(6, '0'); /* private games are joined by this code: it must not be guessable */ } while (worlds.has(id));
   const sk = ['easy', 'normal', 'hard'].includes(skill) ? skill : config.bots.skill, n = nextRoomNum(mode);
   const title = name || (source === 'player' ? `${owner.name}'s ${MODE_TITLE[mode]}` : `${MODE_TITLE[mode]} #${n}`);
   const w = openWorld({ id, name: title, seed: Math.floor(Math.random() * 1e9), type: mode === 'royale' ? 'normal' : 'sky', mode, dayLength: 420, economy: false, mobs: ['zombies', 'raid', 'td'].includes(mode), hostile: true,
@@ -143,7 +145,7 @@ const syncConfigWorlds = () => { config.worlds = [...worlds.values()].filter(w =
 
 // fixed-rate simulation loop with drift compensation
 let nextTick = performance.now();
-setInterval(() => { const now = performance.now(); while (nextTick <= now) { for (const w of worlds.values()) w.tick(); nextTick += 50; } }, 10);
+setInterval(() => { const now = performance.now(); if (now - nextTick > 1000) nextTick = now - 1000; /* after a stall, catch up one second at most */ while (nextTick <= now) { for (const w of worlds.values()) w.tick(); nextTick += 50; } }, 10);
 setInterval(() => { for (const w of worlds.values()) if (w.dirty && !w.meta.ephemeral) persist(w); }, 30000);
 setInterval(() => { for (const w of worlds.values()) { try { persist(w, true); } catch (e) { log('error', 'backup failed: ' + e.message); } } }, 30 * 60000);
 setInterval(() => { pushAdmin({ t: 'stats', ...statusObj() }); lag.reset(); }, 2000);
@@ -177,25 +179,23 @@ await app.register(compress, { global: true, threshold: 1024, encodings: ['br', 
 await app.register(rateLimit, { global: true, max: 240, timeWindow: '1 minute', allowList: [] });
 await app.register(websocket, { options: { maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } } });
 
-const authFails = new Map();
-setInterval(() => { const now = Date.now(); for (const [ip, f] of authFails) if (now > f.until && f.n === 0) authFails.delete(ip); }, 300000).unref();
+const throttle = createThrottle();
+setInterval(() => throttle.sweep(), 300000).unref();
 const WEAK_ADMIN = new Set(['password', 'password1234', 'password123', 'admin', 'admin1234', 'changeme', '12345678', 'testtoken123']);
 const adminPw = process.env.ADMIN_PASSWORD || process.env.ADMIN_TOKEN || '';
 const adminWeak = !!adminPw && (adminPw.length < 12 || WEAK_ADMIN.has(adminPw.toLowerCase()));
 const adminLocked = adminWeak && !!process.env.VR_ENFORCE_STRONG_ADMIN && !process.env.VR_E2E; // opt-in: set VR_ENFORCE_STRONG_ADMIN=1 to disable admin while the password is weak
 if (adminLocked) console.log('\n  !!! ADMIN DISABLED: ADMIN_PASSWORD is weak or a known default (need 12+ chars). Run `./vr password` for a strong one.\n');
 else if (adminWeak) console.log('\n  !!! WARNING: ADMIN_PASSWORD is weak or a known default. Change it; set VR_ENFORCE_STRONG_ADMIN=1 to refuse weak passwords.\n');
-const globalFails = []; // timestamps of failed admin logins from ANY ip: stops distributed or spoofed-source guessing
-function adminThrottled(ip) { const f = authFails.get(ip); const now = Date.now(); while (globalFails.length && now - globalFails[0] > 600000) globalFails.shift(); return (f && now < f.until) || globalFails.length >= 25; }
-function adminFailed(ip) { const f = authFails.get(ip) || { n: 0, until: 0 }; f.n++; if (f.n >= 5) { f.strikes = (f.strikes || 0) + 1; f.until = Date.now() + Math.min(3600000, 60000 * 2 ** (f.strikes - 1)); f.n = 0; } authFails.set(ip, f); globalFails.push(Date.now()); log('warn', `admin auth failed from ${ip}`); }
+function adminFailed(ip) { throttle.failed(ip); log('warn', `admin auth failed from ${ip}`); }
 const INTERNAL = crypto.randomBytes(16).toString('hex'); // lets in-game operator commands reuse the audited REST handlers; never leaves this process
 function adminAuth(req, reply) {
   if (req.headers['x-vr-internal'] === INTERNAL) return true;
   if (adminLocked) { reply.code(503).send({ error: 'Admin disabled until a strong ADMIN_PASSWORD is set' }); return false; }
-  if (adminThrottled(req.ip)) { reply.code(429).send({ error: 'Too many failed attempts' }); return false; }
+  if (throttle.blocked(req.ip)) { reply.code(429).send({ error: 'Too many failed attempts' }); return false; }
   const h = req.headers.authorization || ''; const token = h.startsWith('Bearer ') ? h.slice(7) : '';
   if (!checkToken(token, config.admin)) { adminFailed(req.ip); reply.code(401).send({ error: 'Unauthorized' }); return false; }
-  authFails.delete(req.ip); return true;
+  throttle.ok(req.ip); return true;
 }
 const admin = { preHandler: (req, reply, done) => { if (!adminAuth(req, reply)) return; if (req.method !== 'GET') { const b = req.body && typeof req.body === 'object' ? JSON.stringify(req.body, (k, v) => /pass|token/i.test(k) ? '***' : v) : ''; audit(req, req.method + ' ' + req.url.split('?')[0], b); } done(); }, config: { rateLimit: { max: 240, timeWindow: '1 minute' } } };
 
@@ -218,15 +218,19 @@ app.post('/api/auth/logout', { config: { rateLimit: { max: 30, timeWindow: '1 mi
 /* ---------------- public API ---------------- */
 const lanAddrs = () => Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address + ':' + PORT);
 const identity = createIdentity();
+const wtHits = new Map(); // same connections-per-minute limit as the websocket route
+setInterval(() => wtHits.clear(), 60000).unref();
+const wtAllowed = ip => { const n = (wtHits.get(ip) || 0) + 1; wtHits.set(ip, n); return n <= (+process.env.WS_RATE || 30); };
 let wtInfo = null; // set when the optional WebTransport listener is up: { port, hash }
-const publicInfo = () => ({ wt: wtInfo ? { port: wtInfo.port, hash: wtInfo.hash || undefined } : undefined, name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, version: VERSION, channel: channelOf(VERSION), protocol: PROTOCOL, dataFormat: DATA_FORMAT, auth: { required: true, registration: !!config.auth.registration, local: true, hosted: identity.publicInfo() || undefined }, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].filter(w => !w.meta.private).map(w => w.info()), lan: lanAddrs() }); // unlisted games stay unlisted: this endpoint is public
+const publicInfo = (ip) => ({ wt: wtInfo ? { port: wtInfo.port, hash: wtInfo.hash || undefined } : undefined, name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, version: VERSION, channel: channelOf(VERSION), protocol: PROTOCOL, dataFormat: DATA_FORMAT, auth: { required: true, registration: !!config.auth.registration, local: true, hosted: identity.publicInfo() || undefined }, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].filter(w => !w.meta.private).map(w => w.info()), lan: isPrivateIp(ip) ? lanAddrs() : [] }); // unlisted games stay unlisted: this endpoint is public
 const cors = (reply) => reply.header('Access-Control-Allow-Origin', '*').header('Cache-Control', 'no-store');
-app.get('/api/info', (req, reply) => { cors(reply); return publicInfo(); });
-app.get('/info', (req, reply) => { cors(reply); return publicInfo(); }); // legacy
+app.get('/api/info', (req, reply) => { cors(reply); return publicInfo(req.ip); });
+app.get('/info', (req, reply) => { cors(reply); return publicInfo(req.ip); }); // legacy
 app.get('/api/health', () => ({ ok: true }));
 
 /* ---------------- game websocket ---------------- */
 const perIp = new Map();
+const safeEqual = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 app.get('/ws/:world', { websocket: true, config: { rateLimit: { max: +process.env.WS_RATE || 30, timeWindow: '1 minute' } } }, (ws, req) => gameConnection(ws, req.ip, req.params.world));
 /** one game connection, from either transport. `ws` only needs the small ws-like interface (WebTransport sessions are wrapped to provide it). worldName is null for WebTransport: the world arrives in the hello. */
 function gameConnection(ws, ip, worldName) {
@@ -256,7 +260,7 @@ function gameConnection(ws, ip, worldName) {
       const acct = ext || (h.token && h.token.split('.').length !== 3 ? auth.verify(h.token) : null);
       if (!acct && !gv.bypass) { ws.send(encodeServer({ t: 'kick', reason: h.token ? 'Session expired - please sign in again' : 'Sign in to play: this server needs an account' })); ws.close(4003, 'login'); return; }
       const uid = acct ? acct.uid : 'dev-' + (h.uid || 'bot').replace(/[^\w-]/g, '').slice(0, 34); if (acct) h.name = acct.name;
-      if (config.password && !(h.password && crypto.timingSafeEqual(crypto.createHash('sha256').update(h.password).digest(), crypto.createHash('sha256').update(config.password).digest()))) { ws.send(encodeServer({ t: 'kick', reason: 'password required' })); ws.close(4003, 'password'); return; }
+      if (config.password && !(h.password && safeEqual(h.password, config.password))) { ws.send(encodeServer({ t: 'kick', reason: 'password required' })); ws.close(4003, 'password'); return; }
       const nm = (h.name || '').toLowerCase();
       if (config.bans.ips.includes(ip) || (uid && config.bans.uids.includes(uid)) || config.bans.names.includes(nm)) { ws.send(encodeServer({ t: 'kick', reason: 'You are banned from this server' })); ws.close(4003, 'banned'); return; }
       const isOp = !!uid && config.ops.includes(uid);
@@ -460,7 +464,7 @@ app.post('/api/admin/worlds/:id/wallet', admin, async (req, reply) => {
 app.post('/api/admin/worlds/:id/bounties', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
   const b = z.object({ id: z.number().int().min(1).max(40), qty: z.number().int().min(1).max(64), reward: z.number().int().min(1).max(100000) }).parse(req.body || {});
-  const bounty = { ...b, taken: false, uid: Math.random().toString(36).slice(2, 8) }; w.eco.bounties.push(bounty); w.syncBounties(); return bounty;
+  const bounty = { ...b, taken: false, uid: crypto.randomBytes(4).toString('hex') }; w.eco.bounties.push(bounty); w.syncBounties(); return bounty;
 });
 app.delete('/api/admin/worlds/:id/bounties/:uid', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
@@ -482,7 +486,7 @@ app.get('/api/admin/stream', { websocket: true, config: { rateLimit: { max: 20, 
   ws.on('message', raw => {
     if (ws.authed) return; let m; try { m = JSON.parse(raw); } catch { return ws.close(); }
     const login = m?.t === 'auth' && typeof m.token === 'string'; // anything else (including valid JSON such as `null`) must not throw: that would take the whole server down
-    if (login && !adminLocked && !adminThrottled(req.ip) && checkToken(m.token, config.admin)) { ws.authed = true; clearTimeout(to); ws.send(JSON.stringify({ t: 'ready', logs: logs.slice(-100), status: statusObj() })); } else { if (m?.t === 'auth' && !adminLocked) adminFailed(req.ip); ws.close(4003, 'unauthorized'); }
+    if (login && !adminLocked && !throttle.blocked(req.ip) && checkToken(m.token, config.admin)) { ws.authed = true; clearTimeout(to); ws.send(JSON.stringify({ t: 'ready', logs: logs.slice(-100), status: statusObj() })); } else { if (m?.t === 'auth' && !adminLocked) adminFailed(req.ip); ws.close(4003, 'unauthorized'); }
   });
   ws.on('close', () => { clearTimeout(to); adminSockets.delete(ws); });
 });
@@ -511,7 +515,7 @@ process.on('SIGINT', () => shutdown('SIGINT')); process.on('SIGTERM', () => shut
 process.on('unhandledRejection', e => log('error', 'unhandledRejection: ' + (e?.stack || e)));
 
 await app.listen({ port: PORT, host: HOST });
-if (+process.env.VR_WT_PORT) wtInfo = await startWebTransport({ port: +process.env.VR_WT_PORT, host: process.env.VR_WT_HOST || HOST, certFile: process.env.VR_WT_CERT || path.join(DATA_DIR, 'wt-cert.pem'), keyFile: process.env.VR_WT_KEY || path.join(DATA_DIR, 'wt-key.pem'), onConnection: (sock, ip) => gameConnection(sock, ip, null), log });
+if (+process.env.VR_WT_PORT) wtInfo = await startWebTransport({ port: +process.env.VR_WT_PORT, host: process.env.VR_WT_HOST || HOST, certFile: process.env.VR_WT_CERT || path.join(DATA_DIR, 'wt-cert.pem'), keyFile: process.env.VR_WT_KEY || path.join(DATA_DIR, 'wt-key.pem'), onConnection: (sock, ip) => { if (wtAllowed(ip)) gameConnection(sock, ip, null); else sock.close(4008, 'too many connections'); }, log });
 let adminSrv = null;
 if (ADMIN_PORT) {
   adminSrv = http.createServer((req, res) => app.routing(req, res));

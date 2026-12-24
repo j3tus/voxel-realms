@@ -1,4 +1,4 @@
 version: 2
 updates:
-  - { package-ecosystem: npm, directory: /, target-branch: staging, schedule: { interval: monthly }, groups: { npm: { patterns: ['*'], update-types: [minor, patch] } } }
+  - { package-ecosystem: npm, directory: /, target-branch: staging, schedule: { interval: monthly }, groups: { npm: { patterns: ['*'], update-types: [minor, patch] } }, ignore: [{ dependency-name: three, versions: ['>=0.188.0'] }] }  # 0.188 removed GTAOPass, which the renderer uses
   - { package-ecosystem: github-actions, directory: /, target-branch: staging, schedule: { interval: monthly }, groups: { actions: { patterns: ['*'] } } }

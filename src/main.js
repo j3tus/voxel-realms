@@ -33,7 +33,7 @@ const { AIR, GRASS, DIRT, STONE, SAND, LOG, WATER, PLANKS, BRICK, SNOW, COBBLE }
 
 const $=id=>document.getElementById(id);
 /* ============================ save data ============================ */
-const UID=(()=>{ try{ let u=localStorage.getItem('voxel_uid'); if(!u){ u=(crypto.randomUUID?crypto.randomUUID():String(Math.random()).slice(2)+Date.now()); localStorage.setItem('voxel_uid',u); } return u; }catch(e){ return 'anon'; } })(); // stable device id (identifies you to servers; never shared)
+const UID=(()=>{ try{ let u=localStorage.getItem('voxel_uid'); if(!u){ u=(crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('')); /* randomUUID is missing on plain http */ localStorage.setItem('voxel_uid',u); } return u; }catch(e){ return 'anon'; } })(); // stable device id (identifies you to servers; never shared)
 const WORLDS_KEY='voxel_worlds', CUR_KEY='voxel_cur', LEGACY_KEY='voxel_realms_v1';
 let worldIndex=[]; try{ worldIndex=JSON.parse(localStorage.getItem(WORLDS_KEY))||[]; }catch(e){}
 const saveIndex=()=>{ try{ localStorage.setItem(WORLDS_KEY,JSON.stringify(worldIndex)); }catch(e){} };
@@ -584,7 +584,8 @@ function setCoins(n,silent){ const d=n-coins; if(d>0&&!careerPaying) careerEvent
 const addCoins=(n)=>setCoins(Math.max(0,coins+n));
 /** MP survival: the server owns the inventory; replace local counts and repair the hotbar. */
 function syncItems(obj){
-  for(const k in items) delete items[k]; for(const k in obj) items[k]=obj[k];
+  for(const k in items) delete items[k];
+  Object.assign(items,Object.fromEntries(Object.entries(obj||{}).map(([k,v])=>[k|0,Number(v)||0]).filter(([k])=>k>0&&k<NAMES.length))); // numbers only: they are shown as markup
   hotbar=hotbar.map(id=>id&&!items[id]?0:id);
   for(const id of Object.keys(items)) if(!hotbar.includes(+id)){ const i=hotbar.indexOf(0); if(i>=0) hotbar[i]=+id; }
   renderHotbar(); if(invOpen) renderInv(); if(modalOpen&&typeof refreshModal==='function') refreshModal();
@@ -1006,7 +1007,7 @@ function handleNet(m){
     case 'edits': for(const [x,y,z,id] of m.list) setBlock(x,y,z,id,true); break;
     case 'inv': syncItems(m.items||{}); break;
     case 'wallet': setCoins(m.coins|0); break;
-    case 'prices': mpPrices=m.list||{}; mpBounties=(m.bounties||[]).map(b=>({...b,qty:Number(b.qty)||0,reward:Number(b.reward)||0})); if(modalOpen&&typeof refreshModal==='function') refreshModal(); break;
+    case 'prices': mpPrices=Object.fromEntries(Object.entries(m.list||{}).map(([id,p])=>[id|0,[Number(p?.[0])||0,Number(p?.[1])||0]])); mpBounties=(m.bounties||[]).map(b=>({...b,qty:Number(b.qty)||0,reward:Number(b.reward)||0})); if(modalOpen&&typeof refreshModal==='function') refreshModal(); break;
     case 'traded': showToast((m.action==='sell'?'Sold ':'Bought ')+m.n+' '+NAMES[m.id]+' ('+(m.action==='sell'?'+':'-')+m.total+' coins)'); sfx(m.action==='sell'?700:420,.1,'triangle',.08); break;
     case 'mg': case 'hp': case 'reload': case 'hitmark': case 'shot': case 'kill': arena.handle(m); break;
     case 'lobby': lobbyVis.handle(m); break;
@@ -1796,7 +1797,7 @@ if(!Array.isArray(profiles)||!profiles.length){ let nm='Player'; try{ nm=localSt
 let pIdx=0; try{ pIdx=Math.min(profiles.length-1,+localStorage.getItem('voxel_profile')||0); }catch(e){}
 const activeProfile=()=>profiles[pIdx];
 const saveProfiles=()=>{ try{ localStorage.setItem(PKEY,JSON.stringify(profiles)); localStorage.setItem('voxel_profile',pIdx); localStorage.setItem('voxel_nick',activeProfile().name); }catch(e){} };
-function syncProfile(){ const p=activeProfile(); nickEl.value=p.name; $('pbtn').textContent=p.name; $('whoami').textContent=p.name; $('pcsw').innerHTML=`<i style="background:${p.skin.hair};flex:.5"></i><i style="background:${p.skin.skin}"></i><i style="background:${p.skin.shirt};flex:1.6"></i><i style="background:${p.skin.pants};flex:1.3"></i>`; }
+function syncProfile(){ const p=activeProfile(); nickEl.value=p.name; $('pbtn').textContent=p.name; $('whoami').textContent=p.name; $('pcsw').innerHTML=`<i style="background:${esc(p.skin.hair)};flex:.5"></i><i style="background:${esc(p.skin.skin)}"></i><i style="background:${esc(p.skin.shirt)};flex:1.6"></i><i style="background:${esc(p.skin.pants)};flex:1.3"></i>`; }
 let prev=null;
 function initPreview(){
   if(prev) return; const r=new THREE.WebGLRenderer({canvas:$('prevcv'),alpha:true,antialias:true}); r.setPixelRatio(Math.min(devicePixelRatio,2)); r.setSize(240,300,false); r.outputColorSpace=THREE.SRGBColorSpace;
@@ -1808,7 +1809,7 @@ function previewLoop(){ if(curPage!=='players'||menu.style.display==='none'){ pr
 function renderProfiles(){
   const box=$('pllist'); box.innerHTML='';
   profiles.forEach((p,i)=>{ const d=document.createElement('div'); d.className='pl'+(i===pIdx?' on':'');
-    d.innerHTML=`<div class="sw"><i style="background:${p.skin.hair};flex:.5"></i><i style="background:${p.skin.skin}"></i><i style="background:${p.skin.shirt};flex:1.6"></i><i style="background:${p.skin.pants};flex:1.3"></i></div><div style="flex:1"><b>${esc(p.name)}</b><div style="font-size:12px;opacity:.6">${i===pIdx?'Selected':'Click to select'}</div></div>`;
+    d.innerHTML=`<div class="sw"><i style="background:${esc(p.skin.hair)};flex:.5"></i><i style="background:${esc(p.skin.skin)}"></i><i style="background:${esc(p.skin.shirt)};flex:1.6"></i><i style="background:${esc(p.skin.pants)};flex:1.3"></i></div><div style="flex:1"><b>${esc(p.name)}</b><div style="font-size:12px;opacity:.6">${i===pIdx?'Selected':'Click to select'}</div></div>`;
     d.onclick=()=>{ pIdx=i; saveProfiles(); syncProfile(); renderProfiles(); loadEditor(); rebuildPreview(); }; box.append(d); });
   $('b-pdel').disabled=profiles.length<2;
 }

@@ -3,7 +3,7 @@
 //   worlds/<id>.edits.json  compact per-chunk snapshot of block edits   (rewritten only on compaction)
 //   worlds/<id>.log         "x y z id" journal of edits since the snapshot (append-only, O(1) per edit)
 import fs from 'node:fs';
-import { readDataFile } from './datafile.js';
+import { readDataFile, atomicWrite } from './datafile.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +14,6 @@ const WORLD_DIR = path.join(DATA_DIR, 'worlds'), BACKUP_DIR = path.join(DATA_DIR
 for (const d of [DATA_DIR, WORLD_DIR, BACKUP_DIR]) fs.mkdirSync(d, { recursive: true });
 
 export const safeId = s => String(s || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
-function atomicWrite(file, text) { const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); }
 const wp = (id, ext) => path.join(WORLD_DIR, safeId(id) + ext);
 
 export function hashToken(token, salt = crypto.randomBytes(16).toString('hex')) {

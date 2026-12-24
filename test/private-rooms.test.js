@@ -22,7 +22,7 @@ describe('private games', () => {
     const before = await ids(), seen = [];
     const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws/main`);
     ws.on('message', (d, bin) => { if (bin) return; const m = JSON.parse(d); seen.push(m); if (m.t === 'challenge') ws.send(JSON.stringify({ t: 'hello', v: 2, token })); if (m.t === 'init') ws.send(JSON.stringify({ t: 'chat', text: '/create pvp' })); });
-    await sleep(1500);
+    for (let i = 0; i < 100 && !seen.some(m => /created|\/join/i.test(m.text || '')); i++) await sleep(150);
     expect(seen.some(m => /created|\/join/i.test(m.text || ''))).toBe(true); // the game really was made
     expect(await ids()).toEqual(before);
     ws.close();

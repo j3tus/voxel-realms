@@ -156,7 +156,11 @@ export class GameWorld {
     switch (m.t) {
       case 'pos': {
         if (![m.x, m.y, m.z].every(Number.isFinite)) return;
-        const d = Math.hypot(m.x - p.x, m.z - p.z); if (d > 80) { this.send(p, { t: 'tp', x: p.x, y: p.y, z: p.z }); return; } // teleport guard
+        const d = Math.hypot(m.x - p.x, m.z - p.z);
+        // speed limit: 80 blocks/s sustained (the fastest flight is 66) with a 120 block reserve for lag; a single jump stays capped at 80
+        p.reserve = Math.min(120, (p.reserve ?? 120) + (now - (p.movedAt ?? now)) * .08); p.movedAt = now;
+        if (d > 80 || d > p.reserve) { this.send(p, { t: 'tp', x: p.x, y: p.y, z: p.z }); return; } // teleport guard
+        p.reserve -= d;
         p.x = m.x; p.y = Math.max(-50, Math.min(CH + 60, m.y)); p.z = m.z; p.yaw = +m.yaw || 0; p.pitch = +m.pitch || 0; p.st = (m.st | 0) & 7; break; }
       case 'block': {
         if (++p.blocks > 40) return; const { x, y, z, id } = m;
@@ -177,7 +181,7 @@ export class GameWorld {
       case 'chat': this.chat(p, String(m.text || '').slice(0, 200)); break;
       case 'ping': this.send(p, { t: 'pong', ts: m.ts }); break;
       case 'hit': {
-        if (++p.hits > 8) return; const mob = this.sim.mobs.get(m.id); if (!mob) return;
+        if (++p.hits > 8 || (this.mg?.fps && !['bedwars', 'td'].includes(this.meta.mode))) return; /* gun-only modes have no melee */ const mob = this.sim.mobs.get(m.id); if (!mob) return;
         if (Math.hypot(mob.x - p.x, mob.z - p.z) > 7) return;
         const res = this.sim.hit(m.id, this.meta.mode === 'survival' ? 4 : 20, p.x, p.z);
         if (res?.killed && this.meta.economy) { const r = MOB_REWARD[res.m.type] || 0; if (r) { this.addCoins(p, r, 'earned'); this.send(p, { t: 'toast', text: `+${r} coins` }); } }
@@ -210,7 +214,7 @@ export class GameWorld {
     this.send(p, { t: 'prices', list: snapshotPrices(this.eco), bounties: this.eco.bounties });
   }
   turnInBounty(p, m) {
-    const b = this.eco.bounties.find(x => x.uid === m.uid && !x.taken); if (!b) return;
+    if (!this.meta.economy) return; const b = this.eco.bounties.find(x => x.uid === m.uid && !x.taken); if (!b) return;
     if (this.survival() && !this.takeItem(p, b.id, b.qty)) { this.send(p, { t: 'toast', text: `You need ${b.qty} of that item` }); return; }
     b.taken = true; this.sendInv(p); this.addCoins(p, b.reward, 'earned'); this.send(p, { t: 'toast', text: `Bounty complete! +${b.reward} coins` });
     this.system(`${p.name} completed a bounty (+${b.reward} coins)`);

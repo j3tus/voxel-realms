@@ -65,6 +65,8 @@ curl -X POST http://127.0.0.1:8185/api/admin/accounts/NAME/password -H "Authoriz
 curl -X DELETE http://127.0.0.1:8185/api/admin/accounts/NAME -H "Authorization: Bearer YOUR_ADMIN_PASSWORD"
 ```
 
+Signing in through your own identity provider with `AUTH_JWKS_URL` also needs `AUTH_ISSUER` or `AUTH_AUDIENCE`, otherwise hosted sign-in stays off (a key set alone would accept tokens meant for other apps). Supabase sets both for you.
+
 ## Backups
 The server backs up worlds every 30 minutes inside its data folder. Also keep a copy elsewhere:
 

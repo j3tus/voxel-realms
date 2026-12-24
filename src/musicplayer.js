@@ -53,7 +53,7 @@ export function createMusicPlayer({ cfg, audio, onMode }) {
     f.onload = () => { ytReady = true; try { f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), '*'); } catch { /* cross-origin ok */ } setTimeout(() => ytSend('setVolume', [Math.round(volume() * 100)]), 400); };
     f.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?enablejsapi=1&autoplay=1&controls=1&rel=0&modestbranding=1&playsinline=1&origin=${encodeURIComponent(location.origin)}`;
   }
-  addEventListener('message', e => { if (!/youtube(-nocookie)?\.com$/.test(new URL(e.origin).hostname)) return; let d; try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
+  addEventListener('message', e => { if (e.origin !== 'https://www.youtube.com' && e.origin !== 'https://www.youtube-nocookie.com') return; let d; try { d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; } catch { return; }
     if (d && d.event === 'onStateChange') { if (d.info === 0) next(); else { playing = d.info === 1; renderList(); } } });
   function stopAll() { if (el) { el.pause(); el.removeAttribute('src'); el.load?.(); el = null; } if (yt) { ytSend('pauseVideo'); } const card = $('ytcard'); if (card) card.style.display = 'none'; const f = $('ytframe'); if (f) { f.src = 'about:blank'; f.remove(); } yt = null; playing = false; }
 

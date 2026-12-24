@@ -21,7 +21,7 @@ export class WtSocket extends EventEmitter {
   constructor(session) { super(); this.session = session; this.readyState = 0; this.bufferedAmount = 0; this.isAlive = true; this.writer = null; this.dgw = null; this.maxDg = 1000; this.isWt = true; }
   async init() {
     const s = this.session; this.maxDg = Math.max(200, (s.datagrams?.maxDatagramSize || 1200) - 16);
-    const ctl = (await s.incomingBidirectionalStreams.getReader().read()).value; if (!ctl) throw new Error('no control stream'); // the client opens it first
+    let timer; const ctl = (await Promise.race([s.incomingBidirectionalStreams.getReader().read(), new Promise((_, rej) => { timer = setTimeout(() => rej(new Error('no control stream in time')), 10000); })]).finally(() => clearTimeout(timer))).value; if (!ctl) throw new Error('no control stream'); // the client opens it first
     this.writer = ctl.writable.getWriter(); try { this.dgw = (s.datagrams.createWritable ? s.datagrams.createWritable() : s.datagrams.writable).getWriter(); } catch { /* no datagrams */ }
     this.readyState = 1;
     (async () => { const rd = ctl.readable.getReader(); let buf = new Uint8Array(0);

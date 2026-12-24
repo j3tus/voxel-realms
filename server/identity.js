@@ -51,11 +51,15 @@ export function createIdentity(env = process.env, fetchImpl = globalThis.fetch) 
   const issuer = env.AUTH_ISSUER || (sbUrl ? sbUrl + '/auth/v1' : '');
   const audience = env.AUTH_AUDIENCE || (sbUrl ? 'authenticated' : '');
   const prefix = sbUrl ? 'sb' : 'idp';
-  const enabled = !!(secret || jwksUrl);
-  let jwks = { at: 0, keys: [] };
+  // a key set alone accepts any token it ever signed, including ones meant for another app: require an issuer or an audience as well
+  const open = !!jwksUrl && !secret && !issuer && !audience;
+  if (open) console.warn('  !!! Hosted sign-in is OFF: set AUTH_ISSUER or AUTH_AUDIENCE together with AUTH_JWKS_URL.');
+  const enabled = !!(secret || (jwksUrl && !open));
+  let jwks = { at: 0, keys: [] }, triedAt = 0;
   async function keyFor(kid) {
     if (!jwksUrl) return null;
-    if (Date.now() - jwks.at > 600000 || (kid && !jwks.keys.some(k => k.kid === kid))) { // refresh every 10 minutes, or when an unknown key id shows up (key rotation)
+    if (Date.now() - jwks.at > 600000 || (kid && !jwks.keys.some(k => k.kid === kid) && Date.now() - triedAt > 30000)) { // refresh every 10 minutes, or when an unknown key id shows up (key rotation)
+      triedAt = Date.now();
       try { const r = await fetchImpl(jwksUrl, { headers: { accept: 'application/json' } }); if (r.ok) jwks = { at: Date.now(), keys: (await r.json()).keys || [] }; } catch { /* keep the old keys */ }
     }
     return jwks.keys.find(k => !kid || k.kid === kid) || jwks.keys[0] || null;

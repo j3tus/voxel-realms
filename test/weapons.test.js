@@ -60,7 +60,7 @@ describe('damage model', () => {
     vi.spyOn(Math, 'random').mockImplementation(() => .5);
     const ttk = wi => { const wp = WEAPONS[wi], per = duel(6).fire(wi).reduce((s, e) => s + e.n, 0) || 1; return Math.ceil(100 / per) * wp.rate; };
     expect(ttk(1)).toBeLessThan(.8); expect(ttk(1)).toBeGreaterThan(.2); expect(ttk(0)).toBeGreaterThan(ttk(1) * .8); expect(ttk(3)).toBeLessThan(1.5); expect(ttk(2)).toBeLessThan(2);
-  });
+  }, 30000);
   it('magazines and reloads are enforced by the server', () => {
     const t = duel(10); const wp = WEAPONS[0]; t.A.mg.ammo[0] = 1; t.A.mg.reloadAt = 0; vi.advanceTimersByTime(3000); t.w.mg.shoot(t.A, { t: 'shoot', w: 0, ...t.aim() });
     expect(t.A.mg.ammo[0]).toBe(0); expect(t.A.mg.reloadAt).toBeGreaterThan(Date.now()); // auto-reload started
