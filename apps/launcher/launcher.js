@@ -135,8 +135,9 @@ $('reset').onclick = () => { if (confirm('Remove all saved servers and favourite
   $('auto').checked = set.auto; $('autoupd').checked = set.autoupd !== false;
   if (tauri) { try { appVersion = await tauri('app_version'); } catch { /* not in the app */ } }
   $('verchip').textContent = appVersion ? 'v' + appVersion : 'preview'; $('chan').textContent = isBeta(appVersion) ? 'Beta' : 'Stable'; $('about').textContent = appVersion ? `Voxel Realms ${appVersion} (${isBeta(appVersion) ? 'pre-release' : 'stable'} channel)` : 'Running in a browser preview';
-  const start = location.hash.slice(1); show(['servers', 'single', 'account', 'news', 'settings'].includes(start) ? start : 'servers'); render(); refreshAll();
+  const start = location.hash.slice(1), picking = /pick/.test(start); // read before show() rewrites the address
+  show(['servers', 'single', 'account', 'news', 'settings'].includes(start) ? start : 'servers'); render(); refreshAll();
   setInterval(() => { if (!document.hidden && $('v-servers').classList.contains('on')) refreshAll(); }, 30000);
-  const last = LS.get('vr_last', ''); if (set.auto && last && !/pick/.test(location.hash) && servers.some(s => s.url === last)) { const s = servers.find(x => x.url === last); const d = await probe(s.url); if (d.state === 'on' && compat(d.i).ok) return play(s); }
+  const last = LS.get('vr_last', ''); if (set.auto && last && !picking && servers.some(s => s.url === last)) { const s = servers.find(x => x.url === last); const d = await probe(s.url); if (d.state === 'on' && compat(d.i).ok) return play(s); }
   if (tauri && set.autoupd !== false) checkUpdate(false);
 })();
