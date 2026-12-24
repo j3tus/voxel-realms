@@ -53,7 +53,7 @@ function frame(now) {
   const g = cv.value && cv.value.getContext('2d'); if (!g || document.hidden) return
   // follow a player
   if (followId.value != null) { const p = livePos(followId.value, now); if (p) { V.cx += (p[0] - V.cx) * .14; V.cz += (p[1] - V.cz) * .14; if (now - lastFollowRender > 700 && !V.gesturing) { lastFollowRender = now; requestRender(0) } } }
-  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#0a1019'; g.fillRect(0, 0, cv.value.width, cv.value.height)
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#111614'; g.fillRect(0, 0, cv.value.width, cv.value.height)
   g.setTransform(V.dpr, 0, 0, V.dpr, 0, 0)
   if (bmp) {
     const [sx, sy] = toScreen(bmp.x0, bmp.z0), k = bmp.bps * V.ppb
@@ -67,8 +67,8 @@ function drawGrid(g) {
   let sp = 16; for (const n of [16, 32, 64, 128, 256, 512, 1024, 2048, 4096]) { sp = n; if (n * V.ppb >= 78) break }
   const [wx0, wz0] = toWorld(0, 0), [wx1, wz1] = toWorld(V.cw, V.ch)
   g.lineWidth = 1; g.font = '10.5px "JetBrains Mono", monospace'; g.textBaseline = 'top'
-  for (let x = Math.floor(wx0 / sp) * sp; x <= wx1; x += sp) { const sx = Math.round(toScreen(x, 0)[0]) + .5; g.strokeStyle = x === 0 ? 'rgba(110,231,168,.5)' : 'rgba(255,255,255,.10)'; g.beginPath(); g.moveTo(sx, 0); g.lineTo(sx, V.ch); g.stroke(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(String(x), sx + 4, 4) }
-  for (let z = Math.floor(wz0 / sp) * sp; z <= wz1; z += sp) { const sy = Math.round(toScreen(0, z)[1]) + .5; g.strokeStyle = z === 0 ? 'rgba(110,231,168,.5)' : 'rgba(255,255,255,.10)'; g.beginPath(); g.moveTo(0, sy); g.lineTo(V.cw, sy); g.stroke(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(String(z), 4, sy + 3) }
+  for (let x = Math.floor(wx0 / sp) * sp; x <= wx1; x += sp) { const sx = Math.round(toScreen(x, 0)[0]) + .5; g.strokeStyle = x === 0 ? 'rgba(198, 243, 107,.5)' : 'rgba(255,255,255,.10)'; g.beginPath(); g.moveTo(sx, 0); g.lineTo(sx, V.ch); g.stroke(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(String(x), sx + 4, 4) }
+  for (let z = Math.floor(wz0 / sp) * sp; z <= wz1; z += sp) { const sy = Math.round(toScreen(0, z)[1]) + .5; g.strokeStyle = z === 0 ? 'rgba(198, 243, 107,.5)' : 'rgba(255,255,255,.10)'; g.beginPath(); g.moveTo(0, sy); g.lineTo(V.cw, sy); g.stroke(); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillText(String(z), 4, sy + 3) }
 }
 function livePos(id, now) {
   const cur = liveStore.cur[worldId.value]; if (!cur) return null
@@ -79,7 +79,7 @@ function livePos(id, now) {
 }
 function drawLive(g, now) {
   const cur = liveStore.cur[worldId.value]; hits = []
-  if (V.spawn) { const [sx, sy] = toScreen(V.spawn[0], V.spawn[2]); g.strokeStyle = 'rgba(251,191,36,.9)'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 7, 0, 6.283); g.moveTo(sx - 11, sy); g.lineTo(sx + 11, sy); g.moveTo(sx, sy - 11); g.lineTo(sx, sy + 11); g.stroke() }
+  if (V.spawn) { const [sx, sy] = toScreen(V.spawn[0], V.spawn[2]); g.strokeStyle = 'rgba(255, 194, 102,.9)'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 7, 0, 6.283); g.moveTo(sx - 11, sy); g.lineTo(sx + 11, sy); g.moveTo(sx, sy - 11); g.lineTo(sx, sy + 11); g.stroke() }
   if (!cur) return
   if (layers.mobs) for (const [t, x, z] of cur.mobs) { const [sx, sy] = toScreen(x, z); if (sx < -8 || sy < -8 || sx > V.cw + 8 || sy > V.ch + 8) continue; g.fillStyle = MOB_COL[t] || '#c4b5fd'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1.5; g.beginPath(); g.arc(sx, sy, t === 3 ? 6 : 3.2, 0, 6.283); g.fill(); g.stroke() }
   g.font = '600 12px Inter, sans-serif'; g.textBaseline = 'middle'
@@ -88,13 +88,13 @@ function drawLive(g, now) {
     const bot = isBot(p[1]); if (bot && !layers.bots) continue
     const pos = livePos(p[0], now) || [p[2], p[3]], [sx, sy] = toScreen(pos[0], pos[1])
     if (sx < -60 || sy < -30 || sx > V.cw + 60 || sy > V.ch + 30) continue
-    const sel = selected.value && selected.value.id === p[0], col = bot ? '#94a3b8' : '#6ee7a8'
-    if (!bot) { g.strokeStyle = `rgba(110,231,168,${.5 * (1 - pulse)})`; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 7 + pulse * 14, 0, 6.283); g.stroke() }
+    const sel = selected.value && selected.value.id === p[0], col = bot ? '#94a3b8' : '#c6f36b'
+    if (!bot) { g.strokeStyle = `rgba(198, 243, 107,${.5 * (1 - pulse)})`; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 7 + pulse * 14, 0, 6.283); g.stroke() }
     g.shadowColor = col; g.shadowBlur = sel ? 18 : 9; g.fillStyle = col; g.beginPath(); g.arc(sx, sy, sel ? 8 : 6.5, 0, 6.283); g.fill(); g.shadowBlur = 0
     g.strokeStyle = '#06101c'; g.lineWidth = 2.5; g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(sx, sy, 2.2, 0, 6.283); g.fill()
     if (layers.names && (!bot || V.ppb > 4)) {
       const nm = p[1], w = g.measureText(nm).width + 14, x = sx + 11, y = sy - 1
-      g.fillStyle = 'rgba(6,12,22,.82)'; g.beginPath(); g.roundRect(x, y - 10, w, 20, 10); g.fill(); g.strokeStyle = sel ? col : 'rgba(255,255,255,.14)'; g.lineWidth = 1; g.stroke()
+      g.fillStyle = 'rgba(13, 17, 15,.82)'; g.beginPath(); g.roundRect(x, y - 10, w, 20, 10); g.fill(); g.strokeStyle = sel ? col : 'rgba(255,255,255,.14)'; g.lineWidth = 1; g.stroke()
       g.fillStyle = bot ? '#cbd5e1' : '#fff'; g.fillText(nm, x + 7, y + .5)
     }
     hits.push({ sx, sy, id: p[0], name: p[1], x: pos[0], z: pos[1], y: p[4], bot })
@@ -107,8 +107,8 @@ function drawHud(g) {
   g.strokeStyle = '#fff'; g.lineWidth = 2; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 4; g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x, y); g.lineTo(x + px, y); g.lineTo(x + px, y - 5); g.stroke()
   g.fillStyle = '#fff'; g.font = '600 11.5px Inter, sans-serif'; g.textBaseline = 'bottom'; g.fillText(len + ' blocks', x + 2, y - 7); g.shadowBlur = 0
   // compass
-  const cx = V.cw - 34, cy = 34; g.fillStyle = 'rgba(6,12,22,.7)'; g.strokeStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.arc(cx, cy, 20, 0, 6.283); g.fill(); g.stroke()
-  g.fillStyle = '#fb7185'; g.beginPath(); g.moveTo(cx, cy - 15); g.lineTo(cx + 5, cy + 2); g.lineTo(cx - 5, cy + 2); g.closePath(); g.fill(); g.fillStyle = '#fff'; g.font = '700 9px Inter, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText('N', cx, cy + 10); g.textAlign = 'start'
+  const cx = V.cw - 34, cy = 34; g.fillStyle = 'rgba(13, 17, 15,.7)'; g.strokeStyle = 'rgba(255,255,255,.18)'; g.beginPath(); g.arc(cx, cy, 20, 0, 6.283); g.fill(); g.stroke()
+  g.fillStyle = '#ff8f80'; g.beginPath(); g.moveTo(cx, cy - 15); g.lineTo(cx + 5, cy + 2); g.lineTo(cx - 5, cy + 2); g.closePath(); g.fill(); g.fillStyle = '#fff'; g.font = '700 9px Inter, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'center'; g.fillText('N', cx, cy + 10); g.textAlign = 'start'
 }
 
 /* ---------- interaction ---------- */
@@ -183,15 +183,15 @@ watch(() => [layers.builds, layers.contours], () => requestRender(0))
 </template>
 <style scoped>
 .stage { display: flex; height: calc(100vh - 190px); min-height: 460px }
-.cv-wrap { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #0a1019; touch-action: none }
+.cv-wrap { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #111614; touch-action: none }
 .cv { display: block; cursor: grab; touch-action: none } .cv:active { cursor: grabbing }
-.hud { position: absolute; z-index: 2 } .hud.tl { top: 12px; left: 12px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 90px) } .hud .pill { background: rgba(6, 12, 22, .78); backdrop-filter: blur(8px) }
+.hud { position: absolute; z-index: 2 } .hud.tl { top: 12px; left: 12px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 90px) } .hud .pill { background: rgba(13, 17, 15, .78); backdrop-filter: blur(8px) }
 .hud.zoom { right: 12px; bottom: 14px; display: flex; flex-direction: column; gap: 6px } .hud.zoom .btn { background: rgba(10, 16, 26, .85); backdrop-filter: blur(8px) }
-.hud.sel { left: 12px; top: 52px; width: 230px; padding: 12px 14px; border-radius: 14px; background: rgba(8, 13, 22, .88); backdrop-filter: blur(12px); border: 1px solid var(--line2); box-shadow: 0 16px 40px -10px rgba(0, 0, 0, .8) }
-.side-t { position: absolute; z-index: 2; top: 12px; right: 74px; background: rgba(6, 12, 22, .78); backdrop-filter: blur(8px) }
+.hud.sel { left: 12px; top: 52px; width: 230px; padding: 12px 14px; border-radius: 14px; background: rgba(13, 17, 15, .88); backdrop-filter: blur(12px); border: 1px solid var(--line2); box-shadow: 0 16px 40px -10px rgba(0, 0, 0, .8) }
+.side-t { position: absolute; z-index: 2; top: 12px; right: 74px; background: rgba(13, 17, 15, .78); backdrop-filter: blur(8px) }
 .panel { width: 272px; flex: none; padding: 16px; overflow: auto; border-left: 1px solid var(--line); background: linear-gradient(180deg, rgba(255, 255, 255, .03), transparent), var(--s1) }
 .ly { display: flex; align-items: center; gap: 11px; padding: 6px 0; font-size: 13px }
-.pl { display: flex; flex-direction: column; gap: 4px } .pr { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--txt); text-align: left } .pr:hover { background: rgba(255, 255, 255, .05) } .pr.on { border-color: rgba(110, 231, 168, .4); background: rgba(110, 231, 168, .08) }
+.pl { display: flex; flex-direction: column; gap: 4px } .pr { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; border: 1px solid transparent; background: none; color: var(--txt); text-align: left } .pr:hover { background: rgba(255, 255, 255, .05) } .pr.on { border-color: rgba(198, 243, 107, .4); background: rgba(198, 243, 107, .08) }
 .pr .nm { display: flex; flex-direction: column; font-size: 13px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis } .pr small { color: var(--dim); font-size: 11px }
 .avatar.sm { width: 26px; height: 26px; border-radius: 8px; font-size: 11px }
 @media (max-width: 860px) {

@@ -28,8 +28,8 @@ const pick = it => { if (it.sep || it.check !== undefined) return; open.value = 
 .mn-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; min-width: 200px; padding: 6px; border-radius: 14px; background: linear-gradient(180deg, rgba(255, 255, 255, .05), transparent), var(--s2); border: 1px solid var(--line2); box-shadow: 0 24px 50px -12px rgba(0, 0, 0, .8), 0 0 0 1px rgba(0, 0, 0, .4); transform-origin: top right }
 .mn-pop.up { top: auto; bottom: calc(100% + 6px); transform-origin: bottom right }
 .mn-i { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 11px; border: 0; border-radius: 9px; background: none; color: var(--txt); font-size: 13px; text-align: left; cursor: pointer }
-.mn-i:hover { background: rgba(255, 255, 255, .07) } .mn-i.danger { color: var(--bad) } .mn-i.danger:hover { background: rgba(251, 113, 133, .12) }
-.mn-i input { accent-color: #6ee7a8; width: 15px; height: 15px; margin: 0 }
+.mn-i:hover { background: rgba(255, 255, 255, .07) } .mn-i.danger { color: var(--bad) } .mn-i.danger:hover { background: rgba(255, 143, 128, .12) }
+.mn-i input { accent-color: #c6f36b; width: 15px; height: 15px; margin: 0 }
 hr { border: 0; border-top: 1px solid var(--line); margin: 5px 4px }
 .pop-enter-active, .pop-leave-active { transition: opacity .12s, transform .14s var(--ease) } .pop-enter-from, .pop-leave-to { opacity: 0; transform: scale(.96) translateY(-4px) }
 @media (max-width: 720px) { .mn-pop { min-width: 220px } }

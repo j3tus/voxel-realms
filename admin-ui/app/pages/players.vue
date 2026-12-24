@@ -62,13 +62,13 @@ const menu = p => isBot(p) ? [{ label: 'Kick bot', icon: 'kick', run: () => post
   </div>
 </template>
 <style scoped>
-.clk { cursor: pointer } .clk.on { background: rgba(110, 231, 168, .06) }
+.clk { cursor: pointer } .clk.on { background: rgba(198, 243, 107, .06) }
 .drawer { position: fixed; z-index: 70; top: 0; right: 0; bottom: 0; width: min(380px, 100vw); padding: 22px; overflow: auto; background: linear-gradient(180deg, rgba(255, 255, 255, .04), transparent 30%), var(--s1); border-left: 1px solid var(--line2); box-shadow: -30px 0 60px -20px rgba(0, 0, 0, .8) }
 .drawer h2 { font-size: 20px; gap: 12px }
 .sw-row { display: flex; gap: 4px; margin-bottom: 14px } .sw-row i { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--line2) }
 .kv { display: grid; grid-template-columns: 90px 1fr; gap: 9px 12px; margin: 0; font-size: 13px } .kv dt { color: var(--mut) } .kv dd { margin: 0; word-break: break-all }
 .dr-enter-active, .dr-leave-active { transition: transform .25s var(--ease), opacity .2s } .dr-enter-from, .dr-leave-to { transform: translateX(30px); opacity: 0 }
 
-.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px } .bars i { width: 3px; border-radius: 2px; background: rgba(255, 255, 255, .14) } .bars i.on { background: var(--acc); box-shadow: 0 0 6px rgba(110, 231, 168, .6) }
+.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 16px } .bars i { width: 3px; border-radius: 2px; background: rgba(255, 255, 255, .14) } .bars i.on { background: var(--acc); box-shadow: 0 0 6px rgba(198, 243, 107, .6) }
 @media (max-width: 720px) { .tbl th:nth-child(2), .tbl td:nth-child(2), .tbl th:nth-child(4), .tbl td:nth-child(4), .tbl th:nth-child(5), .tbl td:nth-child(5) { display: none } }
 </style>

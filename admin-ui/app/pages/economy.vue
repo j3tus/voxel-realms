@@ -30,7 +30,7 @@ const override = act(async p => { const v = await promptBox('Price multiplier: '
             <tr v-if="!e.bounties.length"><td colspan="5"><div class="empty"><b>No bounties</b>Add one above or re-roll.</div></td></tr></tbody></table></div>
       </div>
       <div class="card"><div class="card-h"><h3>Market</h3><span class="sub">click a price to override its multiplier</span></div>
-        <div class="mk"><button v-for="p in prices" :key="p.id" class="pg" :class="p.m > 1.05 ? 'up' : p.m < .95 ? 'down' : ''" @click="override(p)"><span class="nm">{{ p.name }}</span><b class="num mono">×{{ p.m.toFixed(2) }}</b><Spark :data="p.hist" :color="p.m > 1.05 ? '#fb7185' : '#6ee7a8'" :height="26" :min="0.3" /></button></div></div>
+        <div class="mk"><button v-for="p in prices" :key="p.id" class="pg" :class="p.m > 1.05 ? 'up' : p.m < .95 ? 'down' : ''" @click="override(p)"><span class="nm">{{ p.name }}</span><b class="num mono">×{{ p.m.toFixed(2) }}</b><Spark :data="p.hist" :color="p.m > 1.05 ? '#ff8f80' : '#c6f36b'" :height="26" :min="0.3" /></button></div></div>
     </template>
     <div v-else-if="!e" class="empty">{{ loading ? 'Loading…' : 'Pick a world.' }}</div>
   </div>
@@ -38,6 +38,6 @@ const override = act(async p => { const v = await promptBox('Price multiplier: '
 <style scoped>
 .mk { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px }
 .pg { text-align: left; padding: 10px 12px 0; border-radius: 12px; background: linear-gradient(180deg, rgba(255, 255, 255, .04), transparent), var(--s2); border: 1px solid var(--line); color: var(--txt); overflow: hidden; transition: transform .12s var(--ease), border-color .15s }
-.pg:hover { transform: translateY(-2px); border-color: var(--line2) } .pg.up { border-color: rgba(251, 113, 133, .35) } .pg.down { border-color: rgba(110, 231, 168, .35) }
+.pg:hover { transform: translateY(-2px); border-color: var(--line2) } .pg.up { border-color: rgba(255, 143, 128, .35) } .pg.down { border-color: rgba(198, 243, 107, .35) }
 .pg .nm { display: block; font-size: 12px; color: var(--mut) } .pg b { font-size: 17px }
 </style>
