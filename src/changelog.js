@@ -1,5 +1,11 @@
 // In-app change log. Dates before 2026-10-30 are reconstructed from file timestamps and chat history (approximate).
 export const CHANGELOG = [
+  { v: '1.2.5', date: '2026-12-24', title: 'A new home screen', items: [
+    'The home screen is now a showcase island built from the game\'s own blocks, with your character, friends and two portals, and the menu docked underneath',
+    'Chunky block-style buttons, a matching icon set, custom dropdowns and checkboxes, pixel hearts and inventory-style hotbar slots',
+    'Fixed: auto bots could fill a world so that real players were told it was full',
+    'Admin panel: the row menu (rename, delete) is no longer cut off',
+  ] },
   { v: '1.1.0', date: '2026-12-05', title: 'Sky-island arenas, proper FPS combat, accounts and bot protection', items: [
     'Arenas are now floating sky islands in their own worlds, more than three times the area, with a citadel, cover rings, sniper towers and bunkers; fall off and you are put back in the arena',
     'Real FPS combat: 100 HP, head / chest / arm / leg hit zones, range falloff, recoil, spread that blooms while you spray, and aim down sights (hold right click)',

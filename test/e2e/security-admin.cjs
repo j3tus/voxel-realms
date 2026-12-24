@@ -1,12 +1,13 @@
 // E2E (Playwright). Needs a running server:  VR_E2E=1 ADMIN_PASSWORD=testtoken123 PORT=8090 npm start   then   node test/e2e/<file> [baseUrl]
 // Install the browser once with `npx playwright install chromium`. Some scripts wait out the admin brute-force lockout on purpose.
+const {account}=require('./helpers.cjs');
 const {chromium}=require('playwright');
-const WS=require('ws');
-const BASE=process.argv[2]||'http://localhost:8090', TOKEN=process.argv[3]||'testtoken123';
+const WS=require('../wsbin.cjs');
+const BASE=(process.argv[2]||'http://localhost:8090').replace(/\/+$/,''), TOKEN=process.argv[3]||'testtoken123';
 let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
 const api=(m,p,b,tok=TOKEN)=>fetch(BASE+'/api/admin'+p,{method:m,headers:{Authorization:'Bearer '+tok,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function client(world='main',hello={}){ return new Promise((res,rej)=>{ const ws=new WS(BASE.replace('http','ws')+'/ws/'+world); const c={ws,msgs:[],closed:null}; ws.on('open',()=>ws.send(JSON.stringify({t:'hello',name:'Bot',uid:'bot-'+require('crypto').randomUUID().slice(0,8),...hello}))); ws.on('message',(d,bin)=>{ if(bin) return; const m=JSON.parse(d); c.msgs.push(m); if(m.t==='init') res(c); if(m.t==='kick') c.kick=m.reason; }); ws.on('close',(code)=>{ c.closed=code; res(c); }); ws.on('error',()=>{}); setTimeout(()=>res(c),4000); }); }
+function client(world='main',hello={}){ return new Promise((res,rej)=>{ const ws=new WS(BASE.replace('http','ws')+'/ws/'+world); const c={ws,msgs:[],closed:null}; ws.on('open',async()=>ws.send(JSON.stringify({t:'hello',token:await account(BASE,hello.name==='Watcher'?'Watcher':'Trader'),uid:'bot-'+require('crypto').randomUUID().slice(0,8),...hello}))); ws.on('message',(d,bin)=>{ if(bin) return; const m=JSON.parse(d); c.msgs.push(m); if(m.t==='init') res(c); if(m.t==='kick') c.kick=m.reason; }); ws.on('close',(code)=>{ c.closed=code; res(c); }); ws.on('error',()=>{}); setTimeout(()=>res(c),4000); }); }
 (async()=>{
  // ----- headers -----
  const r0=await fetch(BASE+'/'); const h=Object.fromEntries(r0.headers);
@@ -21,10 +22,11 @@ function client(world='main',hello={}){ return new Promise((res,rej)=>{ const ws
  let locked=false; for(let i=0;i<8;i++){ const r=await api('GET','/status',null,'bad'+i); if(r.status===429){ locked=true; break; } } ok('brute force lockout (429)',locked);
  ok('lockout also blocks right token briefly',(await api('GET','/status')).status===429);
  // ----- game socket hardening -----
- const c1=await client('main',{name:'<img src=x onerror=alert(1)>'}); ok('hello accepted',!!c1.msgs.find(m=>m.t==='init'));
+ const evil=await account(BASE,'<img src=x onerror=alert(1)>').then(()=>'accepted',e=>e.message); ok('markup in a username is refused',/3-16 letters/.test(evil),evil);
+ const c1=await client('main',{}); ok('hello accepted',!!c1.msgs.find(m=>m.t==='init'),c1.kick||(c1.closed?'closed '+c1.closed:''));
  const init=c1.msgs.find(m=>m.t==='init'); ok('init has world info',init.gen&&init.time&&init.spawn);
  const c2=await client('main',{name:'Watcher'}); await sleep(300);
- const join=c2.msgs.find(m=>m.t==='init').players.find(p=>p.id===init.id); ok('server stripped html from name',join&&!/[<>]/.test(join.name),join&&join.name);
+ const join=c2.msgs.find(m=>m.t==='init').players.find(p=>p.id===init.id); ok('players are shown under their account name',join&&join.name==='Trader',join&&join.name);
  c1.ws.send('}{not json'); c1.ws.send(JSON.stringify({t:'block',x:1e9,y:5,z:5,id:3})); c1.ws.send(JSON.stringify({t:'chat',text:'<script>alert(1)</script> hi'})); await sleep(400);
  ok('server survives garbage',c1.ws.readyState===1);
  const chat=c2.msgs.find(m=>m.t==='chat'&&m.name);

@@ -266,7 +266,8 @@ function gameConnection(ws, ip, worldName) {
       const isOp = !!uid && config.ops.includes(uid);
       if (config.maintenance.on && !isOp) { ws.send(encodeServer({ t: 'kick', reason: config.maintenance.msg })); ws.close(4003, 'maintenance'); return; }
       if (config.allowlist.on && !isOp && !config.allowlist.names.includes(nm)) { ws.send(encodeServer({ t: 'kick', reason: 'You are not on the allowlist' })); ws.close(4003, 'allowlist'); return; }
-      if (world.players.size >= world.meta.maxPlayers) { ws.send(encodeServer({ t: 'kick', reason: 'World is full' })); ws.close(4005, 'full'); return; }
+      // bots only fill empty seats: a player arriving at a room full of them takes one
+      if (world.players.size >= world.meta.maxPlayers && !(world.humans() < world.meta.maxPlayers && world.bots?.remove(false))) { ws.send(encodeServer({ t: 'kick', reason: 'World is full' })); ws.close(4005, 'full'); return; }
       clearTimeout(helloTimer);
       if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(encodeServer({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } w.leave(q); } // one live session per account (removed now, so the new session keeps its name and gets the slot)
       player = world.join(ws, { ...h, uid }, ip); player.op = config.ops.includes(uid) && !!uid; if (!gv.bypass && !player.op && guard.cfg().mode !== 'off') tracker = guard.tracker();

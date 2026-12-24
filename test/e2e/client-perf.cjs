@@ -1,5 +1,6 @@
 // E2E (Playwright). Needs a running server:  VR_E2E=1 ADMIN_PASSWORD=testtoken123 PORT=8090 npm start   then   node test/e2e/<file> [baseUrl]
 // Install the browser once with `npx playwright install chromium`. Some scripts wait out the admin brute-force lockout on purpose.
+const {newWorld}=require('./helpers.cjs');
 const {chromium}=require('playwright');
 const URL=(process.argv[2]||'http://localhost:8090/')+'?e2e=1';
 const ev=(p,fn,arg)=>p.evaluate(([src,a])=>window.__eval('('+src+')')(a),[fn.toString(),arg]);
@@ -8,7 +9,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
  const p=await b.newPage({viewport:{width:960,height:540}}); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
  await p.goto(URL); await p.waitForFunction(()=>typeof window.__eval==='function'&&window.__eval('P.ready'),null,{timeout:60000});
- await p.click('#b-play'); await p.click('#b-continue'); await p.waitForTimeout(2000);
+ await newWorld(p,{name:'Perf',seed:'perf1',mode:'creative',type:'normal'}); await p.waitForTimeout(2000);
  const scenario=async(name,setup,ms=6000)=>{
    await ev(p,setup); await sleep(800); await ev(p,()=>{ perf.update=0; perf.render=0; perf.maxUpdate=0; perf.frames=0; perf.over16=0; window.__lt=[]; });
    await p.evaluate(()=>{ window.__long=0; new PerformanceObserver(l=>{ window.__long+=l.getEntries().length; }).observe({entryTypes:['longtask']}); });

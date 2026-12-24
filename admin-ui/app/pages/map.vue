@@ -162,7 +162,7 @@ watch(() => [layers.builds, layers.contours], () => requestRender(0))
 <template>
   <div class="mp">
     <div class="page-h"><div><h1>Live map</h1><p>Block-accurate terrain with your real builds · {{ players.filter(p => !isBot(p[1])).length }} players, {{ mobCount }} creatures</p></div>
-      <div class="actions"><select v-model="worldId" class="select" style="width:220px" aria-label="World"><option v-for="w in s.worlds" :key="w.id" :value="w.id">{{ w.name }}</option></select></div></div>
+      <div class="actions"><Dropdown v-model="worldId" :options="s.worlds.map(w => ({ value: w.id, label: w.name }))" width="220px" label="World" /></div></div>
     <div class="card flush stage">
       <div ref="wrap" class="cv-wrap"><canvas ref="cv" class="cv" @pointerdown="pdown" @pointermove="pmove" @pointerup="pup" @pointercancel="pup" @wheel="wheel" @dblclick="dbl" />
         <div class="hud tl"><span class="pill" :class="busy ? 'warn' : 'ok'"><i />{{ busy ? 'Rendering…' : 'Sharp' }}</span><span class="pill mono">{{ cursor || '—' }}</span><span class="pill">{{ zoomText }}</span></div>

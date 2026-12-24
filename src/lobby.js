@@ -1,7 +1,8 @@
 // Lobby hub visuals. Every open frame gets a living portal: swirling vortex, glowing frame halo, a beam of light into the sky,
 // a pulsing floor pad, rising sparkles and a floating label (icon, name, blurb, live player pips and round status).
+import { drawIcon } from './icons.js';
 const COL = { pvp: '#ff5a5a', tdm: '#ff8a4c', gungame: '#ffd75e', ctf: '#5aa9ff', snd: '#ff9f43', bedwars: '#f472b6', zombies: '#6ee7a8', raid: '#c084fc', td: '#38bdf8', royale: '#a78bfa', hide: '#fb7185', parkour: '#5eead4', spleef: '#93c5fd', creative: '#fde68a', survival: '#86efac' };
-const ICON = { pvp: '\u{1F52B}', tdm: '⚔️', gungame: '\u{1F3AF}', ctf: '\u{1F6A9}', snd: '\u{1F4A3}', bedwars: '\u{1F6CF}️', zombies: '\u{1F9DF}', raid: '\u{1F409}', td: '\u{1F3F0}', royale: '\u{1F451}', hide: '\u{1F648}', parkour: '\u{1F3C3}', spleef: '❄️', creative: '\u{1F9F1}', survival: '\u{1F332}' };
+const ICON = { pvp: 'sword', tdm: 'sword', gungame: 'sword', ctf: 'flag', snd: 'bolt', bedwars: 'chest', zombies: 'ghost', raid: 'ghost', td: 'tower', royale: 'sword', hide: 'ghost', parkour: 'bolt', spleef: 'pick', creative: 'globe', survival: 'pick' };
 const BLURB = { pvp: 'Free-for-all gunfight', tdm: 'Red vs Blue deathmatch', gungame: 'Climb the weapon ladder', ctf: 'Steal the enemy flag', snd: 'Plant or defuse the bomb', bedwars: 'Protect your bed, wreck theirs', zombies: 'Co-op wave survival', raid: 'Co-op boss fight', td: 'Defend the core with turrets', royale: 'Last one standing', hide: 'Hide & seek with guns', parkour: 'Race to the finish', spleef: 'Break the floor', creative: 'Free build sandbox', survival: 'Survive & trade' };
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
@@ -22,7 +23,7 @@ export function createLobby({ THREE, scene }) {
   const beamFrag = `uniform float t;uniform vec3 col;varying vec2 vUv;
     void main(){float f=pow(1.-vUv.y,2.2),flow=.75+.25*sin(vUv.y*20.-t*3.);gl_FragColor=vec4(col*1.2,f*.2*flow);}`;
   const padFrag = `uniform float t;uniform vec3 col;varying vec2 vUv;
-    void main(){vec2 p=vUv*2.-1;float r=length(p);float ring=smoothstep(.78,.86,r)*(1.-smoothstep(.9,1.,r));float pulse=.5+.5*sin(t*2.4-r*8.);float fill=(1.-smoothstep(.2,.8,r))*.25*pulse;
+    void main(){vec2 p=vUv*2.-1.;float r=length(p);float ring=smoothstep(.78,.86,r)*(1.-smoothstep(.9,1.,r));float pulse=.5+.5*sin(t*2.4-r*8.);float fill=(1.-smoothstep(.2,.8,r))*.25*pulse;
       float a=atan(p.y,p.x);float dash=step(.5,.5+.5*sin(a*14.+t*1.5))*ring;gl_FragColor=vec4(col*(ring*1.4+dash*.6+fill*1.5),(ring*.8+fill)*(1.-step(1.,r)));}`;
   const mat = (frag, col, extra = {}) => new THREE.ShaderMaterial({ uniforms: { t: { value: 0 }, col: { value: col } }, vertexShader: vert, fragmentShader: frag, transparent: true, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, ...extra });
   const dotTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, '#fff'); gr.addColorStop(.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
@@ -30,12 +31,12 @@ export function createLobby({ THREE, scene }) {
 
   function paint(it, p) {
     const g = it.cv.getContext('2d'), W = it.cv.width, H = it.cv.height, c = COL[p.mode] || '#ffffff'; g.clearRect(0, 0, W, H);
-    const bg = g.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, 'rgba(14,20,34,.9)'); bg.addColorStop(1, 'rgba(6,9,16,.9)');
-    g.fillStyle = bg; roundRect(g, 6, 6, W - 12, H - 12, 30); g.fill(); g.lineWidth = 5; g.strokeStyle = c; g.stroke();
-    g.fillStyle = c + '33'; g.beginPath(); g.arc(88, H / 2, 58, 0, 6.283); g.fill(); g.lineWidth = 4; g.strokeStyle = c; g.stroke();
-    g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.font = '62px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.fillText(ICON[p.mode] || '\u{1F3AE}', 88, H / 2 + 4);
-    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.font = '800 50px system-ui,"Segoe UI",sans-serif'; let name = p.name; while (g.measureText(name).width > W - 190 && name.length > 3) name = name.slice(0, -2); if (name !== p.name) name += '…'; g.fillText(name, 168, 70);
-    g.fillStyle = c; g.font = '600 27px system-ui,sans-serif'; g.fillText((BLURB[p.mode] || p.mode) + (p.sk ? '  ·  bots: ' + p.sk : ''), 168, 108);
+    g.fillStyle = 'rgba(16,21,15,.55)'; roundRect(g, 10, 16, W - 16, H - 18, 26); g.fill(); // drop shadow
+    g.fillStyle = '#151b18'; roundRect(g, 6, 6, W - 16, H - 18, 26); g.fill(); g.lineWidth = 6; g.strokeStyle = '#0b0e0c'; g.stroke();
+    g.fillStyle = c; roundRect(g, 26, 34, 122, 132, 18); g.fill(); g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(26, 148, 122, 18);
+    drawIcon(g, ICON[p.mode] || 'globe', 87, 94, 76, '#10150f');
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff'; g.font = '700 50px "Space Grotesk",system-ui,sans-serif'; let name = p.name; while (g.measureText(name).width > W - 190 && name.length > 3) name = name.slice(0, -2); if (name !== p.name) name += '…'; g.fillText(name, 168, 70);
+    g.fillStyle = c; g.font = '600 27px Inter,system-ui,sans-serif'; g.fillText((BLURB[p.mode] || p.mode) + (p.sk ? '  ·  bots: ' + p.sk : ''), 168, 108);
     // player pips + count
     const pips = Math.min(10, p.max), on = Math.min(pips, p.n); for (let i = 0; i < pips; i++) { g.beginPath(); g.arc(178 + i * 24, 142, 8, 0, 6.283); g.fillStyle = i < on ? c : 'rgba(255,255,255,.16)'; g.fill(); }
     g.fillStyle = p.n >= p.max ? '#ff7b7b' : '#bfe9ff'; g.font = '700 26px system-ui,sans-serif'; g.fillText(`${p.n}/${p.max}`, 178 + pips * 24 + 8, 151); if (p.b) { g.fillStyle = 'rgba(191,233,255,.6)'; g.font = '600 22px system-ui,sans-serif'; g.fillText(`+${p.b} bots`, 178 + pips * 24 + 8 + g.measureText(`${p.n}/${p.max}`).width + 26, 151); }
@@ -44,6 +45,7 @@ export function createLobby({ THREE, scene }) {
     it.tex.needsUpdate = true;
   }
   function make(p) {
+    const bare = p.bare;
     const g = new THREE.Group(), col = new THREE.Color(COL[p.mode] || '#ffffff'), mats = [];
     const m = (frag, extra) => { const x = mat(frag, col.clone(), extra); mats.push(x); return x; };
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(3, 4), m(vortexFrag)); g.add(plane);
@@ -56,7 +58,7 @@ export function createLobby({ THREE, scene }) {
     const sp = new THREE.Points(geo, new THREE.PointsMaterial({ map: dotTex, color: col.clone().lerp(new THREE.Color('#ffffff'), .35), size: .22, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true })); sp.frustumCulled = false; g.add(sp);
     const cv = document.createElement('canvas'); cv.width = 640; cv.height = 210; const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false })); spr.scale.set(6.4, 2.1, 1); spr.position.set(0, 4.1, 0); g.add(spr);
-    const light = new THREE.PointLight(col, 1.6, 11); light.position.set(0, 0, 1.2); g.add(light);
+    const light = new THREE.PointLight(col, 1.6, 11); light.position.set(0, 0, 1.2); if (!bare) g.add(light); // a point light costs every pixel on screen: the title screen goes without
     scene.add(g); return { g, mats, tex, cv, key: '', plane, beam, pad, sp, pos, vel, spr, light, geos: [plane.geometry, beam.geometry, pad.geometry, geo] };
   }
   return {
@@ -65,7 +67,7 @@ export function createLobby({ THREE, scene }) {
       for (const p of m.portals) {
         seen.add(p.s); let it = items.get(p.s); if (!it) { it = make(p); items.set(p.s, it); }
         it.g.position.set(p.x, p.y, p.z); it.g.rotation.y = p.ax === 'z' ? Math.PI / 2 : 0; it.p = p;
-        const key = p.name + '|' + p.mode + '|' + p.n + '|' + p.b + '|' + p.max + '|' + p.st + '|' + (p.st === 'play' ? p.t : 0);
+        if (p.bare) it.spr.visible = it.beam.visible = false; const key = p.name + '|' + p.mode + '|' + p.n + '|' + p.b + '|' + p.max + '|' + p.st + '|' + (p.st === 'play' ? p.t : 0);
         if (key !== it.key) { it.key = key; const c = new THREE.Color(COL[p.mode] || '#ffffff'); for (const x of it.mats) x.uniforms.col.value.copy(c); it.light.color.copy(c); it.sp.material.color.copy(c).lerp(new THREE.Color('#ffffff'), .35); paint(it, p); }
       }
       for (const [s, it] of [...items]) if (!seen.has(s)) this.drop(s, it);

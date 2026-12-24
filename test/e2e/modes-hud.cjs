@@ -1,13 +1,14 @@
 // E2E: join every minigame mode in a real browser (with a bot opponent) and fail on any page error - catches HUD / world3d regressions per mode.
 //   VR_E2E=1 ADMIN_PASSWORD=testtoken123 PORT=8090 npm start   then   node test/e2e/modes-hud.cjs [baseUrl]
-const {chromium}=require('playwright'); const WebSocket=require('ws'); const URL=process.argv[2]||'http://localhost:8090/'; let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
+const {account,signIn}=require('./helpers.cjs');
+const {chromium}=require('playwright'); const WebSocket=require('../wsbin.cjs'); const URL=(process.argv[2]||'http://localhost:8090/').replace(/\/*$/,'/'); let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
 const H={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const MODES=['pvp','tdm','gungame','zombies','royale','ctf','hide','snd','bedwars','raid','td','parkour','spleef'];
 (async()=>{
  const b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--no-sandbox']});
  for(const mode of MODES){
   const r=await fetch(URL+'api/admin/worlds',{method:'POST',headers:H,body:JSON.stringify({name:'H'+mode,seed:'h'+mode,type:mode==='royale'?'normal':'flat',mode,mobs:['zombies','raid','td'].includes(mode),maxPlayers:8})}); const w=await r.json(); if(!w.id){ ok(mode+' world',false,JSON.stringify(w)); continue; }
-  const bot=new WebSocket(URL.replace('http','ws')+'ws/'+w.id); await new Promise(res=>bot.on('open',res)); bot.send(JSON.stringify({t:'hello',name:'Bot',uid:'bot'+mode,v:2}));
-  const p=await (await b.newContext({viewport:{width:640,height:360}})).newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+  const bot=new WebSocket(URL.replace('http','ws')+'ws/'+w.id); await new Promise(res=>bot.on('open',res)); bot.send(JSON.stringify({t:'hello',token:await account(URL,'Bot'),uid:'bot'+mode,v:2}));
+  const ctx=await b.newContext({viewport:{width:640,height:360}}); await signIn(ctx,URL); const p=await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
   await p.goto(URL+'?e2e=1'); await p.waitForFunction(()=>typeof window.__eval==='function'&&window.__eval('P.ready'),null,{timeout:60000});
   await p.evaluate(id=>window.__eval('launch(location.host,"'+id+'")'),w.id);
   await p.waitForFunction(()=>window.__eval('started&&mp&&arena.st.mg&&arena.st.mg.state')==='play',null,{timeout:120000}).catch(()=>{}); await p.waitForTimeout(4000);
