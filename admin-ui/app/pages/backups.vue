@@ -12,7 +12,7 @@ const total = computed(() => list.value.reduce((a, b) => a + b.size, 0))
 <template>
   <div>
     <div class="page-h"><div><h1>Backups</h1><p>{{ list.length }} backups · {{ fmtSize(total) }}</p></div>
-      <div class="actions"><select v-model="world" class="select" style="width:200px" aria-label="World"><option v-for="w in s.worlds" :key="w.id" :value="w.id">{{ w.name }}</option></select><button class="btn primary" :disabled="busy || !world" @click="create"><Icon name="plus" />Create backup</button></div></div>
+      <div class="actions"><Dropdown v-model="world" :options="s.worlds.map(w => ({ value: w.id, label: w.name }))" width="200px" label="World" /><button class="btn primary" :disabled="busy || !world" @click="create"><Icon name="plus" />Create backup</button></div></div>
     <div class="card flush"><div class="scroll-x"><table class="tbl"><thead><tr><th>World</th><th>File</th><th>Size</th><th>Created</th><th class="r" /></tr></thead><tbody>
       <tr v-for="b in list" :key="b.file"><td><b>{{ wn(b.world) }}</b></td><td class="mono xs mut">{{ b.file }}</td><td class="num">{{ fmtSize(b.size) }}</td><td class="mut sm">{{ ago(b.at) }}</td>
         <td class="r"><button class="btn sm" @click="restore(b)">Restore</button> <button class="btn sm icon ghost" aria-label="Download" @click="dl(b)"><Icon name="down" :size="15" /></button> <button class="btn sm icon ghost" aria-label="Delete" @click="del(b)"><Icon name="trash" :size="15" /></button></td></tr>

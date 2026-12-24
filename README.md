@@ -206,6 +206,7 @@ Terrain generation exists twice: Rust/WebAssembly (about 6x faster) and a JavaSc
 
 ```bash
 npm test                                                   # vitest: shared code, protocol, combat, modes, bots, accounts, bot guard, real-server e2e
+npm run build && test/e2e/run.sh                           # browser tests (slow without a GPU); name some to run just those, e.g. run.sh smoke
 npm run bench                                              # micro-benchmarks: terrain gen, meshing, NPC tick
 npm run stress -- --bots 160 --seconds 40                  # pass/fail: isolated server + bots (150k-edit world, journal replay, restart check)
 npm run stress -- --url https://my.server --password <admin pw> --bots 40 --worlds 8 --maxp 64   # against a RUNNING server

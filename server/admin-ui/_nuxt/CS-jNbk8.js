@@ -1,2 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{M as e,W as r,k as n,t}from"#entry";var i=[`title`],a=[`checked`,`aria-label`],o=t({__name:`Switch`,props:{modelValue:Boolean,label:String},emits:[`update:modelValue`,`change`],setup(t,{emit:o}){let s=o;return(o,c)=>(r(),e(`label`,{class:`sw`,title:t.label},[n(`input`,{type:`checkbox`,checked:t.modelValue,onChange:c[0]||=e=>{s(`update:modelValue`,e.target.checked),s(`change`,e.target.checked)},"aria-label":t.label},null,40,a),c[1]||=n(`span`,null,null,-1)],8,i))}},[[`__scopeId`,`data-v-48a568e9`]]);export{o as t};

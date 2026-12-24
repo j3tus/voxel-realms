@@ -1,9 +1,10 @@
 // E2E (API level): game-hub setup, per-world portal toggle, lobby-only listing data, private bot games via /create and /join.
 //   VR_E2E=1 ADMIN_PASSWORD=testtoken123 PORT=8090 npm start   then   node test/e2e/hub-admin.cjs [baseUrl]
-const WebSocket=require('ws'); const URL=process.argv[2]||'http://localhost:8090/'; let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
+const {account}=require('./helpers.cjs');
+const WebSocket=require('../wsbin.cjs'); const URL=(process.argv[2]||'http://localhost:8090/').replace(/\/*$/,'/'); let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
 const H={Authorization:'Bearer testtoken123','Content-Type':'application/json'}; const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const api=async(m,p,b)=>{ const r=await fetch(URL+'api/admin'+p,{method:m,headers:H,body:b?JSON.stringify(b):undefined}); return r.json(); };
-const join=(world,name)=>new Promise(res=>{ const ws=new WebSocket(URL.replace('http','ws')+'ws/'+world); const st={ws,msgs:[],lobby:null}; ws.on('open',()=>ws.send(JSON.stringify({t:'hello',name,uid:'e2e-'+name+require('crypto').randomUUID(),v:2}))); ws.on('message',d=>{ if(Buffer.isBuffer(d)&&d[0]!==123) return; let m; try{m=JSON.parse(d.toString())}catch{return} st.msgs.push(m); if(m.t==='lobby') st.lobby=m; }); setTimeout(()=>res(st),700); });
+const join=async(world,name)=>{ const token=await account(URL,name==='Lia'?'Lia':'Lia_two'); return new Promise(res=>{ const ws=new WebSocket(URL.replace('http','ws')+'ws/'+world); const st={ws,msgs:[],lobby:null}; ws.on('open',()=>ws.send(JSON.stringify({t:'hello',token,uid:'e2e-'+name+require('crypto').randomUUID(),v:2}))); ws.on('message',d=>{ if(Buffer.isBuffer(d)&&d[0]!==123) return; let m; try{m=JSON.parse(d.toString())}catch{return} st.msgs.push(m); if(m.t==='lobby') st.lobby=m; }); setTimeout(()=>res(st),700); }); };
 (async()=>{
  const r=await api('POST','/hub',{modes:['pvp','tdm','zombies']}); ok('hub created the lobby and the chosen games',r.ok&&r.created.includes('lobby')&&r.created.length>=3,JSON.stringify(r.created));
  const again=await api('POST','/hub',{modes:['pvp','tdm','zombies']}); ok('hub setup is idempotent',again.ok&&again.created.length===0,JSON.stringify(again.created));

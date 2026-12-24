@@ -9,7 +9,7 @@ const cls = computed(() => c.value.level === 'full' ? 'bad' : c.value.level === 
   <div class="cap">
     <div class="row between wrap"><div class="row gap-sm"><span class="pill" :class="cls"><i />{{ c.level === 'ok' ? 'Plenty of room' : c.level === 'busy' ? 'Getting busy' : 'At capacity' }}</span>
       <span class="mut sm"><b class="num" style="color:var(--txt)">{{ c.used }}</b> of <b class="num" style="color:var(--txt)">{{ c.budget }}</b> player slots in use · <b class="num" style="color:var(--txt)">{{ c.free }}</b> free</span></div>
-      <span class="mut xs">next custom game up to <b class="num" style="color:var(--txt)">{{ c.maxRoom }}</b> players · bot fill ×{{ c.botDensity }}</span></div>
+      <span class="mut xs">next custom game up to <b class="num" style="color:var(--txt)">{{ c.maxRoom }}</b> players · bot fill ×{{ +Number(c.botDensity).toFixed(2) }}</span></div>
     <div class="bar" role="progressbar" :aria-valuenow="pct" aria-valuemin="0" aria-valuemax="100"><i :class="cls" :style="{ width: Math.max(2, pct) + '%' }" /></div>
     <p v-if="c.reasons && c.reasons.length" class="mut xs" style="margin:8px 0 0">Reduced by: {{ c.reasons.join(', ') }} — the server shrinks rooms and bot fill automatically while this lasts.</p>
   </div>

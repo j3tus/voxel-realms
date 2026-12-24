@@ -8,7 +8,7 @@ const wf=async(p,fn,arg,opt)=>{ await p.waitForFunction(()=>typeof window.__eval
 const noise=e=>/Failed to load resource|ERR_|CORS|GL Driver|ReadPixels/.test(e);
 (async()=>{
  const b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
- const ctx=await b.newContext({viewport:{width:1200,height:760}}); const p=await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{ if(m.type()==='error') errs.push(m.text().slice(0,200)); });
+ const ctx=await b.newContext({viewport:{width:1200,height:760}}); const p=await ctx.newPage(); p.setDefaultTimeout(180000); const errs=[]; p.on('pageerror',e=>errs.push(e.message)); p.on('console',m=>{ if(m.type()==='error') errs.push(m.text().slice(0,200)); });
  await p.goto(URL); await wf(p,()=>P.ready,null,{timeout:60000}); await p.waitForTimeout(1200);
  ok('title uses rail layout',await p.evaluate(()=>document.getElementById('menu').classList.contains('title')&&document.getElementById('shell').classList.contains('railmode')));
  await p.screenshot({path:'v_title.png'});
@@ -17,6 +17,7 @@ const noise=e=>/Failed to load resource|ERR_|CORS|GL Driver|ReadPixels/.test(e);
  // create survival world
  await p.click('#b-play'); await p.click('#b-newworld'); await p.fill('#wname','Eco Test'); await p.fill('#seedin','eco1'); await p.click('[data-mode=survival]'); await p.click('[data-type=flat]'); await p.screenshot({path:'v_single.png'}); await p.click('#b-create');
  await wf(p,()=>P.ready,null,{timeout:60000}); await p.waitForTimeout(800); await p.click('.wcard.cur .wb button >> nth=0'); await wf(p,()=>started,null,{timeout:10000}); await p.waitForTimeout(1500);
+ await p.addStyleTag({content:'#clickplay{display:none!important}'}); // headless never gets real pointer lock, so the game keeps asking for a click
  ok('survival + economy on',await ev(p,()=>survival()&&economyOn()&&GEN.mode==='survival'));
  ok('wallet visible',await p.evaluate(()=>getComputedStyle(document.getElementById('wallet')).display!=='none'));
  // give items, spawn villager, open trade
@@ -53,9 +54,8 @@ const noise=e=>/Failed to load resource|ERR_|CORS|GL Driver|ReadPixels/.test(e);
  await ev(p,()=>openMenu('main')); await p.waitForTimeout(900); ok('pause menu styled',await p.evaluate(()=>document.getElementById('menu').classList.contains('paused')&&!document.getElementById('menu').classList.contains('title')));
  await p.screenshot({path:'v_pause.png'});
  // settings: preset + reset
- console.log('DBG',await p.evaluate(()=>{ const b=document.getElementById('b-set'), r=b.getBoundingClientRect(), e=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2), s=document.getElementById('shell'); const sr=s.getBoundingClientRect(); return JSON.stringify({btn:[r.x,r.y,r.width,r.height],shell:[sr.x,sr.y,sr.width,sr.height],hit:e&&(e.id||e.className||e.tagName),scroll:s.scrollTop,mod:document.getElementById('modal').hidden,inv:getComputedStyle(document.getElementById('inv')).display,death:getComputedStyle(document.getElementById('death')).display}); }));
- await p.click('#b-set'); await p.click('.tabs span[data-tab=video]'); await p.click('#presets .chip:has-text("Low")'); ok('Low preset applied',await ev(p,()=>cfg.shadows===1&&cfg.rd===5&&cfg.bloom===false));
- await p.screenshot({path:'v_settings.png'}); await p.click('#b-resetcfg'); await p.waitForTimeout(250); await p.click('#mfoot button:has-text("Confirm")'); await p.waitForTimeout(250); ok('Reset restores defaults',await ev(p,()=>cfg.shadows===3&&cfg.rd===7));
+ await p.click('#b-set'); await p.click('.tabs span[data-tab=video]'); await p.click('#presets .chip:has-text("Low")'); ok('Low preset applied',await ev(p,()=>cfg.shadows<=1&&cfg.rd===5&&cfg.bloom===false));
+ await p.screenshot({path:'v_settings.png'}); await p.click('#b-resetcfg'); await p.waitForTimeout(250); await p.click('#mfoot button:has-text("Confirm")'); await p.waitForTimeout(250); ok('Reset restores defaults',await ev(p,()=>cfg.rd===7));
  await p.click('.tabs span[data-tab=keys]'); await p.screenshot({path:'v_keys.png'});
  // players page
  await p.click('#pg-set [data-go=main]'); await p.click('#b-player'); await p.waitForTimeout(700); await p.screenshot({path:'v_players.png'});

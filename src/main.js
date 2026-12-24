@@ -1,4 +1,7 @@
+import { svgIcon } from './icons.js';
+import { createShowcase } from './showcase.js';
 import { CHANGELOG } from './changelog.js';
+import { customControls } from './controls.js';
 import { cleanServerInfo } from './serverinfo.js';
 import { solvePow } from '../shared/pow.js';
 import { encodeClient, decodeServer } from '../shared/binproto.js';
@@ -1162,6 +1165,24 @@ function isoCube(id,px){
 }
 function icon(id,size=38){ const px=size*2, c=document.createElement('canvas'); c.width=c.height=px; c.getContext('2d').drawImage(isoCube(id,px),0,0); return c; }
 const hbEl=document.getElementById('hotbar'), toast=document.getElementById('toast');
+/* ---- menu skin: chunky buttons carrying block icons rendered from the game's own textures, plus the pixel icon set ---- */
+function skinMenu(){
+  const put=(el,node)=>{ if(!el) return; const w=document.createElement('span'); w.className='mic'; if(typeof node==='string') w.innerHTML=node; else w.append(node); const old=el.querySelector(':scope>svg'); if(old) old.replaceWith(w); else el.prepend(w); };
+  put($('b-play'),icon(1,44)); put($('b-mp'),icon(28,44));
+  for(const [id,n] of [['b-set','gear'],['b-help','help'],['b-music','music'],['b-log','news'],['b-lobby','home'],['b-quit','exit']]) put($(id),svgIcon(n));
+  for(const [m,id] of [['creative',29],['survival',5],['career',30]]){ const c=document.querySelector('.card2[data-mode="'+m+'"]'); if(c&&!c.querySelector('.mic')){ const w=document.createElement('span'); w.className='mic'; w.append(icon(id,40)); c.prepend(w); } }
+}
+/* ---- title screen: a showcase island built from the game's own blocks and characters (see showcase.js) ---- */
+let stage=null, stageY=0;
+function titleShot(dt){
+  if(!stage){ stage=createShowcase({THREE,scene,tileTex,makeAvatar,buildMob,animateRig,disposeObj}); stageY=Math.max(P.y+20,48); }
+  const v=stage.frame({skin:activeProfile().skin,baseY:stageY,x:P.x,z:P.z,t:tNow(),dt,aspect:innerWidth/innerHeight});
+  worldVisible(false); // the island floats on open sky: the saved world is not worth drawing behind it
+  camera.position.set(...v.pos); camera.lookAt(...v.look); if(camera.fov!==v.fov){ camera.fov=v.fov; camera.updateProjectionMatrix(); }
+  if(selfAv) selfAv.visible=false;
+}
+function worldVisible(on){ for(const c of chunks.values()) for(const m of c.meshes) m.visible=on; }
+function endShowcase(){ if(stage&&stage.active){ worldVisible(true); stage.clear(); camera.fov=cfg.fov; camera.updateProjectionMatrix(); } }
 function renderHotbar(){
   hbEl.innerHTML=''; const sv=survival();
   hotbar.forEach((id,i)=>{ const s=document.createElement('div'); s.className='slot'+(i===slot?' sel':'');
@@ -1314,8 +1335,8 @@ function styleMenu(){ const rail=!started&&curPage==='main'; menu.classList.togg
 function closeMenu(){ menu.style.display='none'; stopBrowser(); }
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>showPage(b.dataset.go));
 function refreshMain(){
-  $('b-play').querySelector('span').textContent=started?'Resume':'Singleplayer'; $('b-mp').style.display=started?'none':''; $('b-quit').style.display=started?'':'none'; $('b-lobby').style.display=(started&&ws&&hasLobby&&MODE!=='lobby')?'':'none'; // no lobby on this server: no choice to offer
-  $('b-quit').querySelector('span').textContent=ws?'Disconnect & quit':'Save & quit to title';
+  $('b-play').querySelector('span:not(.mic)').textContent=started?'Resume':'Singleplayer'; $('b-mp').style.display=started?'none':''; $('b-quit').style.display=started?'':'none'; $('b-lobby').style.display=(started&&ws&&hasLobby&&MODE!=='lobby')?'':'none'; // no lobby on this server: no choice to offer
+  $('b-quit').querySelector('span:not(.mic)').textContent=ws?'Disconnect & quit':'Save & quit to title';
   $('tagline').textContent=ws?'Playing online':started?'Game paused':'An infinite procedurally generated block world';
 }
 const TYPE_NAMES={normal:'Normal',flat:'Superflat',mountains:'Mountains',islands:'Islands'};
@@ -1428,10 +1449,11 @@ $('b-mp').onclick=()=>showPage('mp'); $('b-set').onclick=()=>showPage('set'); $(
 $('b-log').onclick=()=>{ $('logbody').innerHTML=CHANGELOG.map(r=>'<div class="panel"><b>v'+r.v+' · '+r.date+'</b> — '+r.title+'<ul style="margin:8px 0 0 18px;padding:0;font-size:13px;opacity:.85">'+r.items.map(i=>'<li>'+i.replace(/&/g,'&amp;').replace(/</g,'&lt;')+'</li>').join('')+'</ul></div>').join(''); showPage('log'); };
 
 /* ---- game-style menu polish: key hints + number shortcuts, NEW badge, hint row, soft UI sounds ---- */
+skinMenu();
 { const ids=['b-play','b-mp','b-set','b-music','b-help','b-log']; music.bind(); $('b-music').onclick=()=>showPage('music');
   ids.forEach((id,k)=>{ const b=$(id); if(b&&!b.querySelector('.kh')){ const kh=document.createElement('span'); kh.className='kh'; kh.textContent=String(k+1); b.append(kh); } });
   let seen=''; try{ seen=localStorage.getItem('voxel_log_seen')||''; }catch(e){}
-  const lb=$('b-log'); if(lb&&seen!==CHANGELOG[0].v){ const n=document.createElement('span'); n.className='nw'; n.textContent='NEW'; lb.querySelector('span')?.after(n); lb.addEventListener('click',()=>{ try{ localStorage.setItem('voxel_log_seen',CHANGELOG[0].v); }catch(e){} n.remove(); }); }
+  const lb=$('b-log'); if(lb&&seen!==CHANGELOG[0].v){ const n=document.createElement('span'); n.className='nw'; n.textContent='NEW'; lb.querySelector('span:not(.mic)')?.after(n); lb.addEventListener('click',()=>{ try{ localStorage.setItem('voxel_log_seen',CHANGELOG[0].v); }catch(e){} n.remove(); }); }
   const pc=$('b-player'); if(pc&&!document.querySelector('.menu-hint')){ const h=document.createElement('div'); h.className='menu-hint'; h.innerHTML='<span><kbd>1</kbd>-<kbd>6</kbd> select</span><span><kbd>Esc</kbd> back</span><span><kbd>Enter</kbd> confirm</span>'; pc.after(h); }
   addEventListener('keydown',e=>{ if(started||menu.style.display==='none'||e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName||'')||modalOpen) return;
     if(curPage==='main'){ const k=ids[+e.key-1]; if(k){ e.preventDefault(); $(k).click(); } }
@@ -1783,6 +1805,7 @@ for(const [pane,items] of Object.entries(SCHEMA)){
 }
 }
 buildSettings();
+customControls();
 document.querySelectorAll('.tabs span').forEach(t=>t.onclick=()=>{ document.querySelectorAll('.tabs span,.pane').forEach(x=>x.classList.remove('on')); t.classList.add('on'); document.getElementById('tab-'+t.dataset.tab).classList.add('on'); });
 try{ nickEl.value=localStorage.getItem('voxel_nick')||''; }catch(e){}
 nickEl.onchange=()=>{ try{ localStorage.setItem('voxel_nick',nickEl.value); }catch(e){} };
@@ -1797,7 +1820,7 @@ if(!Array.isArray(profiles)||!profiles.length){ let nm='Player'; try{ nm=localSt
 let pIdx=0; try{ pIdx=Math.min(profiles.length-1,+localStorage.getItem('voxel_profile')||0); }catch(e){}
 const activeProfile=()=>profiles[pIdx];
 const saveProfiles=()=>{ try{ localStorage.setItem(PKEY,JSON.stringify(profiles)); localStorage.setItem('voxel_profile',pIdx); localStorage.setItem('voxel_nick',activeProfile().name); }catch(e){} };
-function syncProfile(){ const p=activeProfile(); nickEl.value=p.name; $('pbtn').textContent=p.name; $('whoami').textContent=p.name; $('pcsw').innerHTML=`<i style="background:${esc(p.skin.hair)};flex:.5"></i><i style="background:${esc(p.skin.skin)}"></i><i style="background:${esc(p.skin.shirt)};flex:1.6"></i><i style="background:${esc(p.skin.pants)};flex:1.3"></i>`; }
+function syncProfile(){ if(typeof selfAv!=='undefined'&&selfAv){ scene.remove(selfAv); disposeObj(selfAv); selfAv=null; } if(typeof stage!=='undefined'&&stage) stage.clear(); const p=activeProfile(); nickEl.value=p.name; $('pbtn').textContent=p.name; $('whoami').textContent=p.name; $('pcsw').innerHTML=`<i style="background:${esc(p.skin.hair)};flex:.5"></i><i style="background:${esc(p.skin.skin)}"></i><i style="background:${esc(p.skin.shirt)};flex:1.6"></i><i style="background:${esc(p.skin.pants)};flex:1.3"></i>`; }
 let prev=null;
 function initPreview(){
   if(prev) return; const r=new THREE.WebGLRenderer({canvas:$('prevcv'),alpha:true,antialias:true}); r.setPixelRatio(Math.min(devicePixelRatio,2)); r.setSize(240,300,false); r.outputColorSpace=THREE.SRGBColorSpace;
@@ -1868,14 +1891,14 @@ function loop(now){
     survivalTick(dt,isWater(getB(Math.floor(P.x),Math.floor(P.y+1.62),Math.floor(P.z))),isWater(getB(Math.floor(P.x),Math.floor(P.y+.3),Math.floor(P.z))));
   }
   camera.position.set(P.x,P.y+1.62,P.z); camera.rotation.set(P.pitch,P.yaw,0);
-  if(!started){ const R=26, a=titleT*.05; camera.position.set(P.x+Math.cos(a)*R,P.y+13+Math.sin(titleT*.2)*1.5,P.z+Math.sin(a)*R); camera.lookAt(P.x,P.y+3,P.z); camera.rotation.z=0; }
+  if(!started&&P.ready) titleShot(dt); else if(started) endShowcase();
   camera.getWorldDirection(camDir);
   const fo=fpsOnly(); if(fo!==fpsClass){ fpsClass=fo; document.body.classList.toggle('fps-only',fo); }
   hit = (P.ready&&started&&!fo)? raycast(camera.position,camDir,6) : null;
   if(thirdP){ const sg=thirdP===1?-1:1; let d=0; while(d<4&&!(getB(Math.floor(P.x+camDir.x*sg*(d+.3)),Math.floor(P.y+1.62+camDir.y*sg*(d+.3)),Math.floor(P.z+camDir.z*sg*(d+.3))))) d+=.2;
     camera.position.set(P.x+camDir.x*sg*d,P.y+1.62+camDir.y*sg*d,P.z+camDir.z*sg*d); if(thirdP===2) camera.rotation.set(-P.pitch,P.yaw+Math.PI,0); }
   if(!selfAv){ selfAv=makeAvatar('',0,activeProfile().skin,true); scene.add(selfAv); }
-  selfAv.visible=thirdP>0; if(thirdP){ selfAv.position.set(P.x,P.y,P.z); selfAv.rotation.y=P.yaw+Math.PI; selfAv.head.rotation.x=-P.pitch*.6; selfAv.state=moveState(); animateRig(selfAv,P.onGround||selfAv.state===2?Math.hypot(P.vx,P.vz):0,dt,tNow()); }
+  if(started) selfAv.visible=thirdP>0; if(started&&thirdP){ selfAv.position.set(P.x,P.y,P.z); selfAv.rotation.y=P.yaw+Math.PI; selfAv.head.rotation.x=-P.pitch*.6; selfAv.state=moveState(); animateRig(selfAv,P.onGround||selfAv.state===2?Math.hypot(P.vx,P.vz):0,dt,tNow()); }
   camEffects(dt); updateViewmodel(dt); mineUpdate(dt); updateMobs(dt); updatePrompt(); updateInfo(dt); if(P.ready&&started&&locked()&&!S.dead){ footsteps(dt); tut.moved+=Math.hypot(P.vx,P.vz)*dt*(P.onGround?1:.3); tutTick(); } else tutTick();
   outline.visible=!!hit; if(hit) outline.position.set(hit.x+.5,hit.y+.5,hit.z+.5);
   const uw=isWater(getB(Math.floor(P.x),Math.floor(P.y+1.62),Math.floor(P.z)));

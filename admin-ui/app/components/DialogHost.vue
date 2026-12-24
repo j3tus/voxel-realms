@@ -10,7 +10,7 @@ const cancel = () => closeDialog(s.dialog.kind === 'prompt' ? null : false)
       <form class="dl-card" role="dialog" aria-modal="true" :aria-label="s.dialog.title" @submit.prevent="ok">
         <h3>{{ s.dialog.title }}</h3>
         <p v-if="s.dialog.text" class="mut">{{ s.dialog.text }}</p>
-        <div v-if="s.dialog.kind === 'prompt'" class="field"><label>{{ s.dialog.label }}</label><input ref="inp" v-model="val" class="input" :type="s.dialog.type" :step="s.dialog.type === 'number' ? 'any' : undefined" autocomplete="off"></div>
+        <div v-if="s.dialog.kind === 'prompt'" class="field"><label>{{ s.dialog.label }}</label><Stepper v-if="s.dialog.type === 'number'" ref="inp" v-model="val" :label="s.dialog.label" /><input v-else ref="inp" v-model="val" class="input" :type="s.dialog.type" autocomplete="off"></div>
         <div class="row end"><button type="button" class="btn ghost" @click="cancel">Cancel</button><button type="submit" class="btn" :class="s.dialog.danger ? 'danger' : 'primary'">{{ s.dialog.ok }}</button></div>
       </form>
     </div>

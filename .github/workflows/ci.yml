@@ -1,4 +1,4 @@
-# Runs on every PR and push to main: version files agree, lint, tests.
+# Runs on every PR and push to main: version files agree, tests, then the built game is started in a browser.
 name: ci
 on:
   pull_request:
@@ -14,3 +14,7 @@ jobs:
       - run: npm ci
       - run: node scripts/version.mjs check
       - run: npx vitest run
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: test/e2e/run.sh smoke
+        timeout-minutes: 10

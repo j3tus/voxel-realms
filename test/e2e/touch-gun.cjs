@@ -1,14 +1,15 @@
 // E2E: phone viewport joins a Gun Arena world; Fire / Reload / weapon-swap touch controls drive the server-authoritative gun.
 //   VR_E2E=1 ADMIN_PASSWORD=testtoken123 PORT=8090 npm start   then   node test/e2e/touch-gun.cjs [baseUrl]
-const {chromium}=require('playwright'); const WebSocket=require('ws');
-const URL=process.argv[2]||'http://localhost:8090/'; let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
+const {account,signIn}=require('./helpers.cjs');
+const {chromium}=require('playwright'); const WebSocket=require('../wsbin.cjs');
+const URL=(process.argv[2]||'http://localhost:8090/').replace(/\/*$/,'/'); let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
 const ev=(p,fn,arg)=>p.evaluate(([src,a])=>window.__eval('('+src+')')(a),[fn.toString(),arg]);
 (async()=>{
  const tok='testtoken123', name='Gun'+Date.now()%1000;
  const cr=await fetch(URL+'api/admin/worlds',{method:'POST',headers:{Authorization:'Bearer '+tok,'Content-Type':'application/json'},body:JSON.stringify({name,seed:'gun',type:'flat',mode:'pvp',mobs:false,maxPlayers:8})}); const w=await cr.json(); ok('pvp world created',!!w.id);
- const bot=new WebSocket(URL.replace('http','ws')+'ws/'+w.id); await new Promise(r=>bot.on('open',r)); bot.send(JSON.stringify({t:'hello',name:'Bot',uid:'bot-'+Date.now(),v:2}));
+ const bot=new WebSocket(URL.replace('http','ws')+'ws/'+w.id); await new Promise(r=>bot.on('open',r)); bot.send(JSON.stringify({t:'hello',token:await account(URL,'Bot'),uid:'bot-'+Date.now(),v:2}));
  const b=await chromium.launch({args:['--use-gl=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--no-sandbox']});
- const ctx=await b.newContext({viewport:{width:844,height:390},hasTouch:true,isMobile:true,deviceScaleFactor:1}); const p=await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
+ const ctx=await b.newContext({viewport:{width:844,height:390},hasTouch:true,isMobile:true,deviceScaleFactor:1}); await signIn(ctx,URL); const p=await ctx.newPage(); const errs=[]; p.on('pageerror',e=>errs.push(e.message));
  await p.goto(URL+'?e2e=1'); await p.waitForFunction(()=>typeof window.__eval==='function'&&window.__eval('P.ready'),null,{timeout:60000});
  await p.evaluate(()=>{ Element.prototype.setPointerCapture=()=>{}; });
  await ev(p,(id)=>{ launch(location.host,id); },w.id);

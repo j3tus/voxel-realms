@@ -14,7 +14,7 @@ watch(() => s.logs.length, () => { if (tab.value === 'log') scroll() })
 <template>
   <div>
     <div class="page-h"><div><h1>Console</h1><p>Run server commands and watch the live log</p></div>
-      <div class="actions"><select v-model="world" class="select" style="width:210px" aria-label="World"><option v-for="w in s.worlds" :key="w.id" :value="w.id">{{ w.name }}</option></select></div></div>
+      <div class="actions"><Dropdown v-model="world" :options="s.worlds.map(w => ({ value: w.id, label: w.name }))" width="210px" label="World" /></div></div>
     <div class="chips" style="margin-bottom:14px"><button class="chip" :class="{ on: tab === 'console' }" @click="tab = 'console'">Console</button><button class="chip" :class="{ on: tab === 'log' }" @click="tab = 'log'; scroll()">Server log</button></div>
     <div class="card flush">
       <div ref="term" class="term big">

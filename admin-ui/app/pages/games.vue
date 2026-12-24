@@ -46,18 +46,18 @@ const hub = act(async () => {
     <div class="card" style="margin-bottom:16px"><CapacityBar /></div>
 
     <Transition name="slide"><form v-if="roomForm" class="card cf rf" @submit.prevent="makeRoom">
-      <div class="field"><label>Game</label><select v-model="rf.mode" class="select"><option v-for="m in ROOMM" :key="m" :value="m">{{ GAME_TITLE[m] }}</option></select></div>
+      <div class="field"><label>Game</label><Dropdown v-model="rf.mode" :options="ROOMM.map(m => ({ value: m, label: GAME_TITLE[m] }))" label="Game" /></div>
       <div class="field"><label>Name <span class="dim">(optional)</span></label><input v-model="rf.name" class="input" maxlength="32" :placeholder="GAME_TITLE[rf.mode] + ' #2'"></div>
-      <div class="field"><label>Player slots</label><input v-model.number="rf.players" class="input" type="number" min="2" max="32"></div>
-      <div class="field"><label>Bots</label><input v-model.number="rf.bots" class="input" type="number" min="0" max="31"></div>
-      <div class="field"><label>Bot skill</label><select v-model="rf.skill" class="select"><option v-for="k in ['easy', 'normal', 'hard']" :key="k">{{ k }}</option></select></div>
+      <div class="field"><label>Player slots</label><Stepper v-model="rf.players" :min="2" :max="32" label="Player slots" /></div>
+      <div class="field"><label>Bots</label><Stepper v-model="rf.bots" :min="0" :max="31" label="Bots" /></div>
+      <div class="field"><label>Bot skill</label><Dropdown v-model="rf.skill" :options="['easy', 'normal', 'hard']" label="Bot skill" /></div>
       <div class="row end" style="align-self:end"><button type="button" class="btn ghost" @click="roomForm = false">Cancel</button><button class="btn primary" :disabled="busy">Open room</button></div>
       <p class="mut xs" style="grid-column:1/-1;margin:0">A pinned room with its own portal in the lobby. It survives restarts, and you may exceed the automatic capacity limits (the server still tells you when it is stretched).</p>
     </form></Transition>
     <Transition name="slide"><form v-if="creating" class="card cf" @submit.prevent="create">
       <div class="field"><label>Name</label><input v-model="form.name" class="input" placeholder="My new world" maxlength="32" autofocus></div>
-      <div class="field"><label>Terrain</label><select v-model="form.type" class="select"><option v-for="t in ['normal', 'flat', 'mountains', 'islands']" :key="t">{{ t }}</option></select></div>
-      <div class="field"><label>Game mode</label><select v-model="form.mode" class="select"><option v-for="m in MODES" :key="m" :value="m">{{ GAME_TITLE[m] || m }}</option></select></div>
+      <div class="field"><label>Terrain</label><Dropdown v-model="form.type" :options="['normal', 'flat', 'mountains', 'islands']" label="Terrain" /></div>
+      <div class="field"><label>Game mode</label><Dropdown v-model="form.mode" :options="MODES.map(m => ({ value: m, label: GAME_TITLE[m] || m }))" label="Game mode" /></div>
       <div class="row end" style="align-self:end"><button type="button" class="btn ghost" @click="creating = false">Cancel</button><button class="btn primary" :disabled="busy">Create</button></div>
     </form></Transition>
 

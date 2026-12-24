@@ -13,7 +13,7 @@ const send = act(async () => { const t = text.value.trim(); if (!t) return; awai
 </script>
 <template>
   <div>
-    <div class="page-h"><div><h1>Chat</h1><p>Live chat from every world</p></div><div class="actions"><select v-model="world" class="select" style="width:210px" aria-label="World"><option value="">All worlds</option><option v-for="w in s.worlds" :key="w.id" :value="w.id">{{ w.name }}</option></select></div></div>
+    <div class="page-h"><div><h1>Chat</h1><p>Live chat from every world</p></div><div class="actions"><Dropdown v-model="world" :options="[{ value: '', label: 'All worlds' }, ...s.worlds.map(w => ({ value: w.id, label: w.name }))]" width="210px" label="World" /></div></div>
     <div class="card flush">
       <div ref="box" class="msgs"><div v-for="(c, i) in lines" :key="i" class="m" :class="{ sys: c.sys }"><span class="t mono">{{ clock(c.at) }}</span><span class="w pill">{{ wn(c.world) }}</span><b>{{ c.sys ? 'system' : c.name }}</b><span class="x">{{ c.text }}</span></div>
         <div v-if="!lines.length" class="empty"><b>No messages yet</b>Chat from players shows up here live.</div></div>
