@@ -141,7 +141,7 @@ export class GameWorld {
     setImmediate(step);
   }
   leave(p) {
-    if (!this.players.delete(p.id)) return; this.mg?.onLeave(p);
+    if (this.players.get(p.id) !== p) return; this.players.delete(p.id); this.mg?.onLeave(p); // already gone (or the id now belongs to someone else)
     this.broadcast({ t: 'leave', id: p.id });
     if (p.bot) { delete this.wallets[p.uid]; return; }
     this.system(p.name + ' left the world'); this.hooks.log('info', `${p.name} left ${this.meta.id}`);

@@ -244,6 +244,7 @@ function gameConnection(ws, ip, worldName) {
       if (!world) { world = find(h.world || 'main'); if (!world) { ws.close(4004, 'no such world'); return; } }
       if (helloBusy) return; helloBusy = true;
       const processHello = ext => {
+      if (ws.readyState !== 1) return; // the identity check can take a while: a player who already left must not be added (nothing would ever remove them)
       const pc = checkProtocol(h.v, PROTOCOL, h.ver, VERSION); if (!pc.ok) { ws.send(encodeServer({ t: 'kick', reason: pc.reason })); ws.close(4010, 'protocol'); return; }
       const gv = guard.verify(ch, h);
       if (!gv.ok) { log('warn', `bot guard: ${gv.why} from ${ip}${guard.cfg().mode === 'enforce' ? ' - refused' : ' (log mode, allowed)'}`); if (guard.cfg().mode === 'enforce') { ws.send(encodeServer({ t: 'kick', reason: 'Automated clients are not allowed here (' + gv.why + ')' })); ws.close(4008, 'bot guard'); return; } }
@@ -260,12 +261,13 @@ function gameConnection(ws, ip, worldName) {
       if (config.allowlist.on && !isOp && !config.allowlist.names.includes(nm)) { ws.send(encodeServer({ t: 'kick', reason: 'You are not on the allowlist' })); ws.close(4003, 'allowlist'); return; }
       if (world.players.size >= world.meta.maxPlayers) { ws.send(encodeServer({ t: 'kick', reason: 'World is full' })); ws.close(4005, 'full'); return; }
       clearTimeout(helloTimer);
-      if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(encodeServer({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } } // one live session per account
+      if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(encodeServer({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } w.leave(q); } // one live session per account (removed now, so the new session keeps its name and gets the slot)
       player = world.join(ws, { ...h, uid }, ip); player.op = config.ops.includes(uid) && !!uid; if (!gv.bypass && !player.op && guard.cfg().mode !== 'off') tracker = guard.tracker();
       };
       Promise.resolve(h.token && h.token.split('.').length === 3 ? identity.verify(h.token).catch(() => null) : null).then(ext => { try { processHello(ext); } finally { helloBusy = false; } });
       return;
     }
+    if (ws.readyState !== 1) return; // kicked or banned: a client that ignores the close frame gets no further say
     const m = isBinary ? parseGameObject(decodeClient(raw)) : null; if (!m) { if (++bad > 20) ws.close(4002, 'protocol violations'); return; }
     if (tracker) { const r = tracker.msg(m); if (r) { guard.stats.flagged++; log('warn', `bot guard: ${player.name} (${ip}): ${r.flag}`); if (r.kick && guard.cfg().mode === 'enforce') { guard.stats.kicked++; try { ws.send(encodeServer({ t: 'kick', reason: 'Automated behaviour detected (' + r.flag + ')' })); } catch { /* closed */ } ws.close(4008, 'bot guard'); return; } } }
     try { world.handle(player, m); } catch (e) { log('error', 'handler: ' + e.message); }
