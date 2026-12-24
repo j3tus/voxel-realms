@@ -9,6 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { readDataFile } from './datafile.js';
 
 const scrypt = promisify(crypto.scrypt);
 const SESSION_MS = 30 * 24 * 3600 * 1000, MAX_ACCOUNTS = 20000;
@@ -19,11 +20,13 @@ const DUMMY_SALT = crypto.randomBytes(16).toString('hex');
 export function createAuth(dataDir) {
   const file = path.join(dataDir, 'accounts.json');
   let db = { users: {}, sessions: {} }, saveT = null;
-  try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && j.users) db = { users: j.users, sessions: j.sessions || {} }; } catch { /* first run */ }
+  { const j = readDataFile(file); if (j && j.users) db = { users: j.users, sessions: j.sessions || {} }; }
   const flush = () => { saveT = null; try { const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(db)); fs.renameSync(tmp, file); try { fs.chmodSync(file, 0o600); } catch { /* windows */ } } catch { /* disk full: keep running */ } };
   const save = () => { if (!saveT) { saveT = setTimeout(flush, 400); saveT.unref?.(); } };
   const prune = () => { const now = Date.now(); for (const [h, s] of Object.entries(db.sessions)) if (s.exp < now) delete db.sessions[h]; };
   const fails = new Map(), regs = new Map(); // throttling, in memory
+
+  db.users = Object.assign(Object.create(null), db.users); // no inherited entries: 'constructor' is a legal username, not a built-in
 
   const throttled = key => { const f = fails.get(key); return !!f && Date.now() < f.until; };
   const failed = key => { const f = fails.get(key) || { n: 0, until: 0, strikes: 0 }; if (++f.n >= 5) { f.strikes++; f.until = Date.now() + Math.min(900000, 30000 * 2 ** (f.strikes - 1)); f.n = 0; } fails.set(key, f); if (fails.size > 5000) fails.clear(); };

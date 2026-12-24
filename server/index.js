@@ -40,7 +40,7 @@ const logs = []; const adminSockets = new Set();
 function log(level, msg) { const e = { at: Date.now(), level, msg }; logs.push(e); if (logs.length > 500) logs.shift(); app.log[level === 'chat' ? 'info' : level]?.(msg); pushAdmin({ t: 'log', ...e }); }
 function pushAdmin(obj) { const s = JSON.stringify(obj); for (const ws of adminSockets) if (ws.readyState === 1 && ws.authed) ws.send(s); }
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: ['127.0.0.1', '::1'], bodyLimit: 64 * 1024 });
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: ['127.0.0.1', '::1', ...String(process.env.TRUST_PROXY || '').split(',').map(s => s.trim()).filter(Boolean)], bodyLimit: 64 * 1024 });
 
 /* Admin on its own loopback port. With ADMIN_PORT set, /admin/ and /api/admin/ answer ONLY on that port (bound to ADMIN_HOST, default 127.0.0.1, reached over the tailnet with `tailscale serve`),
  * and the public game port answers 404 for them, so exposing the game through Funnel no longer exposes the admin. The admin port serves nothing but the admin and /shared (the map worker). */
@@ -48,10 +48,13 @@ const ADMIN_PORT = +process.env.ADMIN_PORT || 0, ADMIN_HOST = process.env.ADMIN_
 const isAdminUrl = u => u === '/admin' || u.startsWith('/admin/') || u.startsWith('/api/admin/') || u === '/api/admin';
 app.addHook('onRequest', async (req, reply) => {
   if (!ADMIN_PORT) return;
-  const onAdminPort = req.socket.localPort === ADMIN_PORT, admin = isAdminUrl(req.url);
+  if (req.headers['x-vr-internal'] === INTERNAL) return; // in-process calls (in-game operator commands) have no socket port
+  const url = req.routeOptions?.url ?? req.url; // judge the route that matched, not the raw text: the router decodes %xx, this check must not disagree with it
+  const onAdminPort = req.socket.localPort === ADMIN_PORT, admin = isAdminUrl(url);
   if (admin && !onAdminPort) return reply.code(404).send({ error: 'Not found' });
-  if (!admin && onAdminPort && !req.url.startsWith('/shared/')) return reply.code(404).send({ error: 'Not found' });
-});// Invalid request bodies (zod) are the caller's fault: answer 400 with the first issue instead of a 500
+  if (!admin && onAdminPort && !url.startsWith('/shared/')) return reply.code(404).send({ error: 'Not found' });
+});
+// Invalid request bodies (zod) are the caller's fault: answer 400 with the first issue instead of a 500
 app.setErrorHandler((err, req, reply) => {
   if (err instanceof z.ZodError) { const i = err.issues[0]; return reply.code(400).send({ error: i ? `${i.path.join('.') || 'body'}: ${i.message}` : 'Invalid request' }); }
   reply.send(err);
@@ -90,6 +93,7 @@ const capacityJson = () => { const { canOpen, ...c } = capacity(); return c; };
 function compact(w) { if (!w.journal) return; w.journal.flush(); saveEditsSnapshot(w.meta.id, w.ce); w.journal.truncate(); }
 /** Cheap periodic save: only the small meta file + journal flush. Full snapshots happen on compaction/backup. */
 function persist(w, backup) {
+  if (w.meta.ephemeral) return null; // temporary games live in memory only: never leave files or backups behind
   saveMeta(w.meta.id, w.snapshotMeta()); w.dirty = false; w.journal?.flush();
   if (w.journal && w.journal.lines > 100000) compact(w);
   if (backup) { compact(w); return backupWorld(w.meta.id, { ...w.snapshotMeta(), ce: ceToCompact(w.ce) }); }
@@ -215,7 +219,7 @@ app.post('/api/auth/logout', { config: { rateLimit: { max: 30, timeWindow: '1 mi
 const lanAddrs = () => Object.values(os.networkInterfaces()).flat().filter(i => i && i.family === 'IPv4' && !i.internal).map(i => i.address + ':' + PORT);
 const identity = createIdentity();
 let wtInfo = null; // set when the optional WebTransport listener is up: { port, hash }
-const publicInfo = () => ({ wt: wtInfo ? { port: wtInfo.port, hash: wtInfo.hash || undefined } : undefined, name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, version: VERSION, channel: channelOf(VERSION), protocol: PROTOCOL, dataFormat: DATA_FORMAT, auth: { required: true, registration: !!config.auth.registration, local: true, hosted: identity.publicInfo() || undefined }, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].map(w => w.info()), lan: lanAddrs() });
+const publicInfo = () => ({ wt: wtInfo ? { port: wtInfo.port, hash: wtInfo.hash || undefined } : undefined, name: config.name, motd: config.motd, version: VERSION, locked: !!config.password, version: VERSION, channel: channelOf(VERSION), protocol: PROTOCOL, dataFormat: DATA_FORMAT, auth: { required: true, registration: !!config.auth.registration, local: true, hosted: identity.publicInfo() || undefined }, maintenance: config.maintenance.on ? config.maintenance.msg : null, capacity: (() => { const c = capacity(); return { level: c.level, free: c.free, maxRoom: c.maxRoom }; })(), uptime: Math.floor((Date.now() - startedAt) / 1000), worlds: [...worlds.values()].filter(w => !w.meta.private).map(w => w.info()), lan: lanAddrs() }); // unlisted games stay unlisted: this endpoint is public
 const cors = (reply) => reply.header('Access-Control-Allow-Origin', '*').header('Cache-Control', 'no-store');
 app.get('/api/info', (req, reply) => { cors(reply); return publicInfo(); });
 app.get('/info', (req, reply) => { cors(reply); return publicInfo(); }); // legacy
@@ -241,11 +245,14 @@ function gameConnection(ws, ip, worldName) {
       if (!world) { world = find(h.world || 'main'); if (!world) { ws.close(4004, 'no such world'); return; } }
       if (helloBusy) return; helloBusy = true;
       const processHello = ext => {
+      if (ws.readyState !== 1) return; // the identity check can take a while: a player who already left must not be added (nothing would ever remove them)
       const pc = checkProtocol(h.v, PROTOCOL, h.ver, VERSION); if (!pc.ok) { ws.send(encodeServer({ t: 'kick', reason: pc.reason })); ws.close(4010, 'protocol'); return; }
       const gv = guard.verify(ch, h);
       if (!gv.ok) { log('warn', `bot guard: ${gv.why} from ${ip}${guard.cfg().mode === 'enforce' ? ' - refused' : ' (log mode, allowed)'}`); if (guard.cfg().mode === 'enforce') { ws.send(encodeServer({ t: 'kick', reason: 'Automated clients are not allowed here (' + gv.why + ')' })); ws.close(4008, 'bot guard'); return; } }
       // everyone signs in: a built-in server account, or a hosted / custom identity provider's token. There are no guests.
       // (Only a developer holding the bot-protection bypass secret may join without an account, for load tests and bots.)
+      // a hosted provider lets people pick any display name: never one that belongs to a registered player here
+      if (ext && auth.reserved(ext.name)) ext = { ...ext, name: ext.name.slice(0, 10) + '_' + crypto.createHash('sha256').update(ext.uid).digest('hex').slice(0, 5) };
       const acct = ext || (h.token && h.token.split('.').length !== 3 ? auth.verify(h.token) : null);
       if (!acct && !gv.bypass) { ws.send(encodeServer({ t: 'kick', reason: h.token ? 'Session expired - please sign in again' : 'Sign in to play: this server needs an account' })); ws.close(4003, 'login'); return; }
       const uid = acct ? acct.uid : 'dev-' + (h.uid || 'bot').replace(/[^\w-]/g, '').slice(0, 34); if (acct) h.name = acct.name;
@@ -257,12 +264,13 @@ function gameConnection(ws, ip, worldName) {
       if (config.allowlist.on && !isOp && !config.allowlist.names.includes(nm)) { ws.send(encodeServer({ t: 'kick', reason: 'You are not on the allowlist' })); ws.close(4003, 'allowlist'); return; }
       if (world.players.size >= world.meta.maxPlayers) { ws.send(encodeServer({ t: 'kick', reason: 'World is full' })); ws.close(4005, 'full'); return; }
       clearTimeout(helloTimer);
-      if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(encodeServer({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } } // one live session per account
+      if (acct) for (const w of worlds.values()) for (const q of w.players.values()) if (!q.bot && q.uid === uid) { try { q.ws.send(encodeServer({ t: 'kick', reason: 'You logged in from another place' })); q.ws.close(4006, 'duplicate'); } catch { /* gone */ } w.leave(q); } // one live session per account (removed now, so the new session keeps its name and gets the slot)
       player = world.join(ws, { ...h, uid }, ip); player.op = config.ops.includes(uid) && !!uid; if (!gv.bypass && !player.op && guard.cfg().mode !== 'off') tracker = guard.tracker();
       };
       Promise.resolve(h.token && h.token.split('.').length === 3 ? identity.verify(h.token).catch(() => null) : null).then(ext => { try { processHello(ext); } finally { helloBusy = false; } });
       return;
     }
+    if (ws.readyState !== 1) return; // kicked or banned: a client that ignores the close frame gets no further say
     const m = isBinary ? parseGameObject(decodeClient(raw)) : null; if (!m) { if (++bad > 20) ws.close(4002, 'protocol violations'); return; }
     if (tracker) { const r = tracker.msg(m); if (r) { guard.stats.flagged++; log('warn', `bot guard: ${player.name} (${ip}): ${r.flag}`); if (r.kick && guard.cfg().mode === 'enforce') { guard.stats.kicked++; try { ws.send(encodeServer({ t: 'kick', reason: 'Automated behaviour detected (' + r.flag + ')' })); } catch { /* closed */ } ws.close(4008, 'bot guard'); return; } } }
     try { world.handle(player, m); } catch (e) { log('error', 'handler: ' + e.message); }
@@ -319,6 +327,8 @@ const WorldBody = z.object({
   name: z.string().min(1).max(32), seed: z.union([z.number().int(), z.string().max(40)]).optional(), type: z.enum(['normal', 'flat', 'mountains', 'islands']).default('normal'),
   mode: z.enum(['creative', 'survival', 'pvp', 'tdm', 'gungame', 'zombies', 'royale', 'ctf', 'hide', 'snd', 'bedwars', 'raid', 'td', 'parkour', 'spleef', 'lobby']).default('creative'), dayLength: z.number().int().min(60).max(3600).default(420), economy: z.boolean().default(false), mobs: z.boolean().default(true), hostile: z.boolean().default(true), maxPlayers: z.number().int().min(1).max(MAX_WORLD_PLAYERS).default(16),
 });
+// PATCH changes only what was sent: .partial() alone would still fill in every default (one rename used to reset the player limit, mobs, economy...)
+const WorldPatch = z.object(Object.fromEntries(['name', 'dayLength', 'economy', 'mobs', 'hostile', 'maxPlayers'].map(k => { const f = WorldBody.shape[k]; return [k, f.def.type === 'default' ? f.unwrap() : f]; }))).partial();
 /** Per-world switch: does this world get a portal in the lobby? (Servers choose which games they offer.) */
 app.patch('/api/admin/worlds/:id/portal', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
@@ -400,7 +410,7 @@ app.post('/api/admin/worlds', admin, async (req, reply) => {
 });
 app.patch('/api/admin/worlds/:id', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
-  const b = WorldBody.partial().omit({ seed: true, type: true, mode: true }).parse(req.body || {}); Object.assign(w.meta, b);
+  const b = WorldPatch.parse(req.body || {}); Object.assign(w.meta, b);
   w.sim.enabled = w.meta.mobs; w.sim.hostile = w.meta.hostile; persist(w); syncConfigWorlds(); w.broadcast({ t: 'time', tt: w.time, len: w.meta.dayLength }); return { ok: true };
 });
 app.delete('/api/admin/worlds/:id', admin, async (req, reply) => {
@@ -415,7 +425,7 @@ app.post('/api/admin/worlds/:id/command', admin, async (req, reply) => {
   return { output: w.command(null, cmd.startsWith('/') ? cmd : '/' + cmd) || 'ok' };
 });
 app.post('/api/admin/worlds/:id/save', admin, async (req, reply) => { const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' }); persist(w); return { ok: true }; });
-app.post('/api/admin/worlds/:id/backup', admin, async (req, reply) => { const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' }); return { file: persist(w, true) }; });
+app.post('/api/admin/worlds/:id/backup', admin, async (req, reply) => { const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' }); if (w.meta.ephemeral) return reply.code(400).send({ error: 'Temporary games are not backed up' }); return { file: persist(w, true) }; });
 app.get('/api/admin/worlds/:id/backups', admin, async (req) => listBackups(req.params.id));
 app.post('/api/admin/worlds/:id/restore', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
@@ -471,7 +481,8 @@ app.get('/api/admin/stream', { websocket: true, config: { rateLimit: { max: 20, 
   ws.authed = false; adminSockets.add(ws); const to = setTimeout(() => ws.close(4001, 'auth timeout'), 5000);
   ws.on('message', raw => {
     if (ws.authed) return; let m; try { m = JSON.parse(raw); } catch { return ws.close(); }
-    if (m.t === 'auth' && !adminLocked && !adminThrottled(req.ip) && checkToken(m.token, config.admin)) { ws.authed = true; clearTimeout(to); ws.send(JSON.stringify({ t: 'ready', logs: logs.slice(-100), status: statusObj() })); } else { if (m.t === 'auth' && !adminLocked) adminFailed(req.ip); ws.close(4003, 'unauthorized'); }
+    const login = m?.t === 'auth' && typeof m.token === 'string'; // anything else (including valid JSON such as `null`) must not throw: that would take the whole server down
+    if (login && !adminLocked && !adminThrottled(req.ip) && checkToken(m.token, config.admin)) { ws.authed = true; clearTimeout(to); ws.send(JSON.stringify({ t: 'ready', logs: logs.slice(-100), status: statusObj() })); } else { if (m?.t === 'auth' && !adminLocked) adminFailed(req.ip); ws.close(4003, 'unauthorized'); }
   });
   ws.on('close', () => { clearTimeout(to); adminSockets.delete(ws); });
 });

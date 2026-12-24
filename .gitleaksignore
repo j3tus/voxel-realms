@@ -1,0 +1,3 @@
+# Placeholders (YOUR_ADMIN_PASSWORD) in the hosting guide's example commands, not real secrets
+e223156a7f1e103d1952a91adc05bcc11e143617:docs/HOSTING.md:curl-auth-header:64
+e223156a7f1e103d1952a91adc05bcc11e143617:docs/HOSTING.md:curl-auth-header:65

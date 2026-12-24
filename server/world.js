@@ -11,6 +11,7 @@ import { BotDirector, BOT_MODES } from './bots.js';
 import { newEconomy, sell, buy, quoteBuy, tickEconomy, genBounties, snapshotPrices, MOB_REWARD, BUYABLE, BASE } from '../shared/economy.js';
 
 const TICK = 1 / 20;
+let lastPlayerId = 1;
 
 export class GameWorld {
   constructor(meta, saved, hooks) {
@@ -19,7 +20,7 @@ export class GameWorld {
     this.wg = makeWorldGen(this.meta.seed, { type: this.meta.type });
     this.chunks = new Map();           // key -> {data,maxY,used}
     this.ce = saved?.ce || new Map();          // "cx,cz" -> Map(index -> id): the only copy of the edits; generating a chunk never scans them all
-    this.editCount = countEdits(this.ce); this.journal = null; this.pendingBlocks = []; this.nextId = 1; this.netOut = 0; this.priceHist = {};
+    this.editCount = countEdits(this.ce); this.journal = null; this.pendingBlocks = []; this.netOut = 0; this.priceHist = {};
     this.players = new Map();          // id -> player
     this.wallets = saved?.wallets || {}; // uid -> {name,coins,earned,spent}
     this.eco = saved?.eco || newEconomy();
@@ -111,7 +112,7 @@ export class GameWorld {
     const taken = new Set([...this.players.values()].map(p => p.name.toLowerCase())); let n = name, i = 2; while (taken.has(n.toLowerCase())) n = name.slice(0, 13) + '_' + i++; name = n;
     const hex = v => /^#[0-9a-fA-F]{6}$/.test(v) ? v : null, sk = hello.skin && typeof hello.skin === 'object' ? { shirt: hex(hello.skin.shirt), pants: hex(hello.skin.pants), skin: hex(hello.skin.skin), hair: hex(hello.skin.hair) } : null;
     const uid = String(hello.uid || ('anon-' + ip)).replace(/[^\w-]/g, '').slice(0, 40);
-    let pid; do { pid = this.nextId = (this.nextId % 65535) + 1; } while (this.players.has(pid)); // u16 ids for binary frames
+    let pid; do { pid = lastPlayerId = (lastPlayerId % 65535) + 1; } while (this.players.has(pid)); // u16 ids for binary frames, numbered across all worlds: admin and moderation find a player by id alone
     const p = { id: pid, ws, name, uid, skin: sk, ip, op: false, x: this.spawn[0], y: this.spawn[1], z: this.spawn[2], yaw: 0, pitch: 0, joined: Date.now(), msgs: 0, blocks: 0, hits: 0, rateT: Date.now(), dead: false };
     if (hello.bot) p.bot = true;
     this.players.set(p.id, p); this.wallet(p).name = name;
@@ -141,7 +142,7 @@ export class GameWorld {
     setImmediate(step);
   }
   leave(p) {
-    if (!this.players.delete(p.id)) return; this.mg?.onLeave(p);
+    if (this.players.get(p.id) !== p) return; this.players.delete(p.id); this.mg?.onLeave(p); // already gone (or the id now belongs to someone else)
     this.broadcast({ t: 'leave', id: p.id });
     if (p.bot) { delete this.wallets[p.uid]; return; }
     this.system(p.name + ' left the world'); this.hooks.log('info', `${p.name} left ${this.meta.id}`);

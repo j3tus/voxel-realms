@@ -15,6 +15,7 @@ services:
       ADMIN_HOST: "0.0.0.0"                          # inside the container only; the host publishes it on 127.0.0.1
       DATA_DIR: /data
       LOG_LEVEL: info
+      TRUST_PROXY: "${VR_TRUST_PROXY:-}"             # reverse proxy / tunnel addresses whose X-Forwarded-For names the real player
     env_file:
       - path: .env                                   # ADMIN_PASSWORD, optional MAX_PER_IP / WS_RATE
         required: false
