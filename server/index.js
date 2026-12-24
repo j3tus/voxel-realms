@@ -319,6 +319,8 @@ const WorldBody = z.object({
   name: z.string().min(1).max(32), seed: z.union([z.number().int(), z.string().max(40)]).optional(), type: z.enum(['normal', 'flat', 'mountains', 'islands']).default('normal'),
   mode: z.enum(['creative', 'survival', 'pvp', 'tdm', 'gungame', 'zombies', 'royale', 'ctf', 'hide', 'snd', 'bedwars', 'raid', 'td', 'parkour', 'spleef', 'lobby']).default('creative'), dayLength: z.number().int().min(60).max(3600).default(420), economy: z.boolean().default(false), mobs: z.boolean().default(true), hostile: z.boolean().default(true), maxPlayers: z.number().int().min(1).max(MAX_WORLD_PLAYERS).default(16),
 });
+// PATCH changes only what was sent: .partial() alone would still fill in every default (one rename used to reset the player limit, mobs, economy...)
+const WorldPatch = z.object(Object.fromEntries(['name', 'dayLength', 'economy', 'mobs', 'hostile', 'maxPlayers'].map(k => { const f = WorldBody.shape[k]; return [k, f.def.type === 'default' ? f.unwrap() : f]; }))).partial();
 /** Per-world switch: does this world get a portal in the lobby? (Servers choose which games they offer.) */
 app.patch('/api/admin/worlds/:id/portal', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
@@ -400,7 +402,7 @@ app.post('/api/admin/worlds', admin, async (req, reply) => {
 });
 app.patch('/api/admin/worlds/:id', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
-  const b = WorldBody.partial().omit({ seed: true, type: true, mode: true }).parse(req.body || {}); Object.assign(w.meta, b);
+  const b = WorldPatch.parse(req.body || {}); Object.assign(w.meta, b);
   w.sim.enabled = w.meta.mobs; w.sim.hostile = w.meta.hostile; persist(w); syncConfigWorlds(); w.broadcast({ t: 'time', tt: w.time, len: w.meta.dayLength }); return { ok: true };
 });
 app.delete('/api/admin/worlds/:id', admin, async (req, reply) => {
