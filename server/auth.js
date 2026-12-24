@@ -20,6 +20,7 @@ export function createAuth(dataDir) {
   const file = path.join(dataDir, 'accounts.json');
   let db = { users: {}, sessions: {} }, saveT = null;
   try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); if (j && j.users) db = { users: j.users, sessions: j.sessions || {} }; } catch { /* first run */ }
+  db.users = Object.assign(Object.create(null), db.users); // no inherited entries: 'constructor' is a legal username, not a built-in
   const flush = () => { saveT = null; try { const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(db)); fs.renameSync(tmp, file); try { fs.chmodSync(file, 0o600); } catch { /* windows */ } } catch { /* disk full: keep running */ } };
   const save = () => { if (!saveT) { saveT = setTimeout(flush, 400); saveT.unref?.(); } };
   const prune = () => { const now = Date.now(); for (const [h, s] of Object.entries(db.sessions)) if (s.exp < now) delete db.sessions[h]; };
