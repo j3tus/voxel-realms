@@ -69,13 +69,13 @@ cmd_setup() {
   say "  Game      : port $GP  ->  http://$(lan_ip):$GP/"
   say "  Data      : $DATA"
   say "  Admin     : $([ "$ADM" = 2 ] && echo "private over Tailscale (admin port 127.0.0.1:$AP)" || echo "this machine only, http://127.0.0.1:$AP/admin/")"
-  say "  Public    : $([ "$PUB" = 2 ] && echo "Tailscale Funnel" || [ "$PUB" = 3 ] && echo "Cloudflare quick tunnel" || echo "my network only")"
+  say "  Public    : $(case "$PUB" in 2) echo "Tailscale Funnel";; 3) echo "Cloudflare quick tunnel";; *) echo "my network only";; esac)"
   say "  Limits    : $MEM memory, $CPUS cores"
   if [ "$YES" != 1 ]; then local go; read -r -p "  Build and start now? [Y/n] " go || go=; case "${go:-y}" in [Nn]*) say "Nothing changed."; exit 0;; esac; fi
   say; say "${B}Installing${Z}"
   umask 077
   setenv ADMIN_PASSWORD "$PW"; setenv VR_GAME_PORT "$GP"; setenv VR_ADMIN_PORT "$AP"; setenv VR_DATA "$DATA"; setenv VR_UID "$(id -u)"; setenv VR_GID "$(id -g)"; setenv VR_MEM "$MEM"; setenv VR_CPUS "$CPUS"
-  setenv VR_ADMIN_MODE "$([ "$ADM" = 2 ] && echo tailscale || echo local)"; setenv VR_PUBLIC "$([ "$PUB" = 2 ] && echo tailscale || [ "$PUB" = 3 ] && echo cloudflare || echo none)"
+  setenv VR_ADMIN_MODE "$([ "$ADM" = 2 ] && echo tailscale || echo local)"; setenv VR_PUBLIC "$(case "$PUB" in 2) echo tailscale;; 3) echo cloudflare;; *) echo none;; esac)"
   [ "$PUB" = 3 ] && setenv COMPOSE_PROFILES tunnel || unsetenv COMPOSE_PROFILES
   dc build 2>&1 | tail -n 2; dc up -d --remove-orphans 2>&1 | tail -n 3
   wait_healthy || { dc logs --tail 30 "$NAME"; die "the server did not become healthy (logs above)"; }
@@ -110,7 +110,7 @@ case "$cmd" in
   status) need_installed; dc ps; curl -fsS "http://127.0.0.1:$(getenv VR_GAME_PORT)/api/info" 2>/dev/null | { jq -r '"version \(.version) · \(.worlds|length) worlds · \([.worlds[].players]|add) players online · capacity \(.capacity.level // "?")"' 2>/dev/null || cat; } || warn "game not answering"; show_admin;;
   logs) need_installed; dc logs --tail 100 "$@" "$NAME";;
   update) need_installed; [ -d .git ] && git pull --ff-only || warn "not a git checkout - using the files as they are"; dc build --pull; dc up -d --remove-orphans; wait_healthy && ok "updated" || die "not healthy: ./vr logs";;
-  backup) need_installed; d=$(getenv VR_DATA); mkdir -p backups; f="backups/voxel-realms-$(date +%Y%m%d-%H%M%S).tgz"; tar czf "$f" -C "$d" . && ok "$f ($(du -h "$f" | cut -f1))";;
+  backup) need_installed; d=$(getenv VR_DATA); umask 077; mkdir -p backups; f="backups/voxel-realms-$(date +%Y%m%d-%H%M%S).tgz"; tar czf "$f" -C "$d" . && ok "$f ($(du -h "$f" | cut -f1))";;
   password) need_installed; p="${1:-}"; [ -n "$p" ] || { p=$(rnd 24); gen=1; }; [[ $p =~ ^[A-Za-z0-9._@#%+=:,-]{12,}$ ]] || die "12+ characters from A-Z a-z 0-9 . _ @ # % + = : , -"
     setenv ADMIN_PASSWORD "$p"; dc up -d --force-recreate "$NAME" >/dev/null; wait_healthy; ok "admin password changed"; [ "${gen:-0}" = 1 ] && say "  new password: ${B}$p${Z}";;
   admin) need_installed; show_admin;;

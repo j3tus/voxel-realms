@@ -13,3 +13,4 @@ deploy
 apps
 wasm/*/target
 .github
+backups
