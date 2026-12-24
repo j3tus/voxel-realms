@@ -133,6 +133,7 @@ Environment variables (a `.env` file works with Docker):
 | `ADMIN_PASSWORD` | generated | admin sign-in; 12+ characters recommended (`VR_ENFORCE_STRONG_ADMIN=1` refuses weak ones) |
 | `ADMIN_PORT`, `ADMIN_HOST` | off, `127.0.0.1` | serve the admin only on its own loopback port |
 | `MAX_WORLD_PLAYERS` | `500` | players allowed in one world |
+| `TRUST_PROXY` (`VR_TRUST_PROXY` in Docker's `.env`) | loopback only | comma-separated addresses/CIDRs of your reverse proxy or tunnel, so per-player IP limits and bans see the real address. `./vr setup` sets it for Funnel and Cloudflare |
 | `MAX_PER_IP`, `WS_RATE` | `4`, `30`/min | connections per IP and websocket connects per minute |
 | `AUTH_REGISTRATION` | on | set `0` to close sign-ups ([accounts](#accounts-passwords-and-bot-protection)) |
 | `VR_BOT_PROTECTION`, `VR_BOT_BYPASS_SECRET` | `enforce`, random | [bot protection](#accounts-passwords-and-bot-protection) |
