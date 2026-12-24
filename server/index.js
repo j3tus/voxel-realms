@@ -474,7 +474,8 @@ app.get('/api/admin/stream', { websocket: true, config: { rateLimit: { max: 20, 
   ws.authed = false; adminSockets.add(ws); const to = setTimeout(() => ws.close(4001, 'auth timeout'), 5000);
   ws.on('message', raw => {
     if (ws.authed) return; let m; try { m = JSON.parse(raw); } catch { return ws.close(); }
-    if (m.t === 'auth' && !adminLocked && !adminThrottled(req.ip) && checkToken(m.token, config.admin)) { ws.authed = true; clearTimeout(to); ws.send(JSON.stringify({ t: 'ready', logs: logs.slice(-100), status: statusObj() })); } else { if (m.t === 'auth' && !adminLocked) adminFailed(req.ip); ws.close(4003, 'unauthorized'); }
+    const login = m?.t === 'auth' && typeof m.token === 'string'; // anything else (including valid JSON such as `null`) must not throw: that would take the whole server down
+    if (login && !adminLocked && !adminThrottled(req.ip) && checkToken(m.token, config.admin)) { ws.authed = true; clearTimeout(to); ws.send(JSON.stringify({ t: 'ready', logs: logs.slice(-100), status: statusObj() })); } else { if (m?.t === 'auth' && !adminLocked) adminFailed(req.ip); ws.close(4003, 'unauthorized'); }
   });
   ws.on('close', () => { clearTimeout(to); adminSockets.delete(ws); });
 });
