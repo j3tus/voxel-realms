@@ -16,5 +16,5 @@ const cls = computed(() => c.value.level === 'full' ? 'bad' : c.value.level === 
 </template>
 <style scoped>
 .bar { height: 10px; border-radius: 99px; background: rgba(255, 255, 255, .07); overflow: hidden; margin-top: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .5) inset }
-.bar i { display: block; height: 100%; border-radius: 99px; transition: width .6s var(--ease); background: var(--acc-grad); box-shadow: 0 0 14px rgba(110, 231, 168, .5) } .bar i.warn { background: linear-gradient(90deg, #fbbf24, #fb923c); box-shadow: 0 0 14px rgba(251, 191, 36, .5) } .bar i.bad { background: linear-gradient(90deg, #fb7185, #f43f5e); box-shadow: 0 0 14px rgba(251, 113, 133, .5) }
+.bar i { display: block; height: 100%; border-radius: 99px; transition: width .6s var(--ease); background: var(--acc-grad); box-shadow: 0 0 14px rgba(198, 243, 107, .5) } .bar i.warn { background: linear-gradient(90deg, #ffc266, #fb923c); box-shadow: 0 0 14px rgba(255, 194, 102, .5) } .bar i.bad { background: linear-gradient(90deg, #ff8f80, #f43f5e); box-shadow: 0 0 14px rgba(255, 143, 128, .5) }
 </style>

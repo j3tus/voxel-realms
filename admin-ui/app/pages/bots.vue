@@ -22,7 +22,7 @@ const totalNow = computed(() => s.status ? s.status.bots : 0)
       <div class="card"><div class="card-h"><h3>Global bot settings</h3></div>
         <div class="row between" style="margin-bottom:14px"><div><b>Bots enabled</b><div class="mut sm">Off removes every bot and stops all automatic fill.</div></div><Switch :model-value="g.enabled" label="Bots enabled" @change="v => saveG({ enabled: v })" /></div>
         <div class="field" style="margin-bottom:14px"><label>Default skill</label><div class="chips"><button v-for="k in ['easy', 'normal', 'hard']" :key="k" class="chip" :class="{ on: g.skill === k }" @click="saveG({ skill: k })">{{ k }}</button></div></div>
-        <div class="field"><label>Fill density ×{{ g.density }} <span class="dim">(how full automatic games are kept)</span></label><input type="range" min="0" max="3" step="0.25" :value="g.density" @change="e => saveG({ density: +e.target.value })" style="width:100%;accent-color:#6ee7a8"></div></div>
+        <div class="field"><label>Fill density ×{{ g.density }} <span class="dim">(how full automatic games are kept)</span></label><input type="range" min="0" max="3" step="0.25" :value="g.density" @change="e => saveG({ density: +e.target.value })" style="width:100%;accent-color:#c6f36b"></div></div>
       <div class="card"><div class="card-h"><h3>Server headroom</h3><span class="sub">bots are the first thing to shrink</span></div><CapacityBar />
         <p class="mut sm" style="margin:12px 0 0">When the server gets busy, automatic bot fill is scaled by <b style="color:var(--txt)">×{{ g.capDensity }}</b> so real players always have priority.</p></div>
     </div>

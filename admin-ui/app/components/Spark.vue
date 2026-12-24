@@ -1,5 +1,5 @@
 <script setup>
-const props = defineProps({ data: { type: Array, default: () => [] }, color: { type: String, default: '#6ee7a8' }, height: { type: Number, default: 38 }, min: { type: Number, default: 0 } })
+const props = defineProps({ data: { type: Array, default: () => [] }, color: { type: String, default: '#c6f36b' }, height: { type: Number, default: 38 }, min: { type: Number, default: 0 } })
 const id = useId()
 const W = 120
 const pts = computed(() => {

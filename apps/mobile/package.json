@@ -16,5 +16,12 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^7"
+  },
+  "overrides": {
+    "tar": "^8.2.0",
+    "cross-spawn": "^7.1.1",
+    "minimatch": "^11.0.8",
+    "semver": "^7.8.6",
+    "glob": "^14.0.6"
   }
 }

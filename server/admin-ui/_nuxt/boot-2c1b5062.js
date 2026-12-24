@@ -1,0 +1,1 @@
+window.__NUXT__={};window.__NUXT__.config={public:{},app:{baseURL:"/admin/",buildId:"30c26224-415f-4eb4-ba7a-05851b14dbb1",buildAssetsDir:"/_nuxt/",cdnURL:""}}
