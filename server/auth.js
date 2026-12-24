@@ -26,6 +26,8 @@ export function createAuth(dataDir) {
   const prune = () => { const now = Date.now(); for (const [h, s] of Object.entries(db.sessions)) if (s.exp < now) delete db.sessions[h]; };
   const fails = new Map(), regs = new Map(); // throttling, in memory
 
+  db.users = Object.assign(Object.create(null), db.users); // no inherited entries: 'constructor' is a legal username, not a built-in
+
   const throttled = key => { const f = fails.get(key); return !!f && Date.now() < f.until; };
   const failed = key => { const f = fails.get(key) || { n: 0, until: 0, strikes: 0 }; if (++f.n >= 5) { f.strikes++; f.until = Date.now() + Math.min(900000, 30000 * 2 ** (f.strikes - 1)); f.n = 0; } fails.set(key, f); if (fails.size > 5000) fails.clear(); };
   const hashPw = async (pw, salt) => (await scrypt(String(pw), salt, 32)).toString('hex');

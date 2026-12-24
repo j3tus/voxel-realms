@@ -251,6 +251,8 @@ function gameConnection(ws, ip, worldName) {
       if (!gv.ok) { log('warn', `bot guard: ${gv.why} from ${ip}${guard.cfg().mode === 'enforce' ? ' - refused' : ' (log mode, allowed)'}`); if (guard.cfg().mode === 'enforce') { ws.send(encodeServer({ t: 'kick', reason: 'Automated clients are not allowed here (' + gv.why + ')' })); ws.close(4008, 'bot guard'); return; } }
       // everyone signs in: a built-in server account, or a hosted / custom identity provider's token. There are no guests.
       // (Only a developer holding the bot-protection bypass secret may join without an account, for load tests and bots.)
+      // a hosted provider lets people pick any display name: never one that belongs to a registered player here
+      if (ext && auth.reserved(ext.name)) ext = { ...ext, name: ext.name.slice(0, 10) + '_' + crypto.createHash('sha256').update(ext.uid).digest('hex').slice(0, 5) };
       const acct = ext || (h.token && h.token.split('.').length !== 3 ? auth.verify(h.token) : null);
       if (!acct && !gv.bypass) { ws.send(encodeServer({ t: 'kick', reason: h.token ? 'Session expired - please sign in again' : 'Sign in to play: this server needs an account' })); ws.close(4003, 'login'); return; }
       const uid = acct ? acct.uid : 'dev-' + (h.uid || 'bot').replace(/[^\w-]/g, '').slice(0, 34); if (acct) h.name = acct.name;

@@ -38,6 +38,12 @@ export function nameFromClaims(c) {
   return 'Player' + crypto.createHash('sha256').update(String(c.sub)).digest('hex').slice(0, 5);
 }
 
+/** 40 characters at most. A subject that does not fit, or loses characters, is hashed: cutting it short would give different people the same uid. */
+function uidFor(prefix, sub) {
+  const full = prefix + '-' + String(sub);
+  return /^[\w-]{1,40}$/.test(full) ? full : prefix + '-' + crypto.createHash('sha256').update(String(sub)).digest('hex').slice(0, 32);
+}
+
 export function createIdentity(env = process.env, fetchImpl = globalThis.fetch) {
   const sbUrl = (env.SUPABASE_URL || '').replace(/\/+$/, '');
   const secret = env.AUTH_JWT_SECRET || env.SUPABASE_JWT_SECRET || '';
@@ -64,7 +70,7 @@ export function createIdentity(env = process.env, fetchImpl = globalThis.fetch) 
       const header = json(String(token).split('.')[0] || ''); if (!header) return null;
       const claims = verifyJwt(token, { secret: header.alg === 'HS256' ? secret : '', jwk: header.alg === 'HS256' ? null : await keyFor(header.kid), issuer, audience });
       if (!claims) return null;
-      return { uid: (prefix + '-' + String(claims.sub).replace(/[^\w-]/g, '')).slice(0, 40), name: nameFromClaims(claims), provider: prefix };
+      return { uid: uidFor(prefix, claims.sub), name: nameFromClaims(claims), provider: prefix };
     },
   };
 }
