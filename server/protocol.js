@@ -23,6 +23,7 @@ export const GameMsg = z.discriminatedUnion('t', [
 /** validate an already-decoded message (every game message arrives as a binary frame; see shared/binproto.js) */
 export function parseGameObject(obj) {
   if (!obj || typeof obj !== 'object') return null;
-  if (obj.t === 'pos' && Number.isFinite(obj.x) && Number.isFinite(obj.y) && Number.isFinite(obj.z)) return obj; // hot path: cheap check only
+  const num = v => v === undefined || typeof v === 'number';
+  if (obj.t === 'pos' && Number.isFinite(obj.x) && Number.isFinite(obj.y) && Number.isFinite(obj.z) && num(obj.yaw) && num(obj.pitch) && num(obj.st)) return obj; // hot path: cheap check only (but every field must be a number: later code does arithmetic on them)
   const r = GameMsg.safeParse(obj); return r.success ? r.data : null;
 }
