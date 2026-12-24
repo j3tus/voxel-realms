@@ -48,10 +48,13 @@ const ADMIN_PORT = +process.env.ADMIN_PORT || 0, ADMIN_HOST = process.env.ADMIN_
 const isAdminUrl = u => u === '/admin' || u.startsWith('/admin/') || u.startsWith('/api/admin/') || u === '/api/admin';
 app.addHook('onRequest', async (req, reply) => {
   if (!ADMIN_PORT) return;
-  const onAdminPort = req.socket.localPort === ADMIN_PORT, admin = isAdminUrl(req.url);
+  if (req.headers['x-vr-internal'] === INTERNAL) return; // in-process calls (in-game operator commands) have no socket port
+  const url = req.routeOptions?.url ?? req.url; // judge the route that matched, not the raw text: the router decodes %xx, this check must not disagree with it
+  const onAdminPort = req.socket.localPort === ADMIN_PORT, admin = isAdminUrl(url);
   if (admin && !onAdminPort) return reply.code(404).send({ error: 'Not found' });
-  if (!admin && onAdminPort && !req.url.startsWith('/shared/')) return reply.code(404).send({ error: 'Not found' });
-});// Invalid request bodies (zod) are the caller's fault: answer 400 with the first issue instead of a 500
+  if (!admin && onAdminPort && !url.startsWith('/shared/')) return reply.code(404).send({ error: 'Not found' });
+});
+// Invalid request bodies (zod) are the caller's fault: answer 400 with the first issue instead of a 500
 app.setErrorHandler((err, req, reply) => {
   if (err instanceof z.ZodError) { const i = err.issues[0]; return reply.code(400).send({ error: i ? `${i.path.join('.') || 'body'}: ${i.message}` : 'Invalid request' }); }
   reply.send(err);
