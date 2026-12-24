@@ -1,4 +1,5 @@
 import { CHANGELOG } from './changelog.js';
+import { cleanServerInfo } from './serverinfo.js';
 import { solvePow } from '../shared/pow.js';
 import { encodeClient, decodeServer } from '../shared/binproto.js';
 import { WtSock } from './wtsock.js';
@@ -1005,7 +1006,7 @@ function handleNet(m){
     case 'edits': for(const [x,y,z,id] of m.list) setBlock(x,y,z,id,true); break;
     case 'inv': syncItems(m.items||{}); break;
     case 'wallet': setCoins(m.coins|0); break;
-    case 'prices': mpPrices=m.list||{}; mpBounties=m.bounties||[]; if(modalOpen&&typeof refreshModal==='function') refreshModal(); break;
+    case 'prices': mpPrices=m.list||{}; mpBounties=(m.bounties||[]).map(b=>({...b,qty:Number(b.qty)||0,reward:Number(b.reward)||0})); if(modalOpen&&typeof refreshModal==='function') refreshModal(); break;
     case 'traded': showToast((m.action==='sell'?'Sold ':'Bought ')+m.n+' '+NAMES[m.id]+' ('+(m.action==='sell'?'+':'-')+m.total+' coins)'); sfx(m.action==='sell'?700:420,.1,'triangle',.08); break;
     case 'mg': case 'hp': case 'reload': case 'hitmark': case 'shot': case 'kill': arena.handle(m); break;
     case 'lobby': lobbyVis.handle(m); break;
@@ -1455,7 +1456,7 @@ function buildEntries(){
 }
 async function probe(addr,ms=2500){
   const ctl=new AbortController(), t0=performance.now(), to=setTimeout(()=>ctl.abort(),ms);
-  try{ const r=await fetch(baseUrl(addr)+'/api/info',{signal:ctl.signal,cache:'no-store'}); const j=await r.json(); return {ok:true,ping:Math.round(performance.now()-t0),info:j}; }
+  try{ const r=await fetch(baseUrl(addr)+'/api/info',{signal:ctl.signal,cache:'no-store'}); const j=await r.json(); return {ok:true,ping:Math.round(performance.now()-t0),info:cleanServerInfo(j)}; }
   catch(e){ return {ok:false}; } finally{ clearTimeout(to); }
 }
 async function refreshEntry(e){ const r=await probe(e.addr); e.state=r.ok?'on':'off'; e.info=r.info||null; e.ping=r.ping; renderBrowser(); }
