@@ -2,7 +2,7 @@
 name: security
 on:
   pull_request:
-  push: { branches: [main] }
+  push: { branches: [main, staging] }
   schedule: [{ cron: '23 5 * * 1' }]
 permissions: { contents: read }
 jobs:
