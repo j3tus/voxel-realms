@@ -5,6 +5,7 @@
 //             client-supplied id that anyone could copy.
 // The optional join password (config.password) is a separate layer and still works in either mode.
 // Passwords are scrypt-hashed (async, never blocks the game loop); session tokens are random, stored only as SHA-256 hashes.
+import { atomicWrite } from './datafile.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,7 +22,7 @@ export function createAuth(dataDir) {
   const file = path.join(dataDir, 'accounts.json');
   let db = { users: {}, sessions: {} }, saveT = null;
   { const j = readDataFile(file); if (j && j.users) db = { users: j.users, sessions: j.sessions || {} }; }
-  const flush = () => { saveT = null; try { const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(db)); fs.renameSync(tmp, file); try { fs.chmodSync(file, 0o600); } catch { /* windows */ } } catch { /* disk full: keep running */ } };
+  const flush = () => { saveT = null; try { atomicWrite(file, JSON.stringify(db), 0o600); try { fs.chmodSync(file, 0o600); } catch { /* windows */ } } catch { /* disk full: keep running */ } };
   const save = () => { if (!saveT) { saveT = setTimeout(flush, 400); saveT.unref?.(); } };
   const prune = () => { const now = Date.now(); for (const [h, s] of Object.entries(db.sessions)) if (s.exp < now) delete db.sessions[h]; };
   const fails = new Map(), regs = new Map(); // throttling, in memory

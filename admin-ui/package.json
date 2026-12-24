@@ -13,6 +13,8 @@
     "vue-router": "latest"
   },
   "overrides": {
-    "tar": "^8.2.0"
+    "tar": "^8.2.0",
+    "minimatch": "^11.0.8",
+    "glob": "^14.0.6"
   }
 }

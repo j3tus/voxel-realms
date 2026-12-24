@@ -20,7 +20,7 @@ beforeAll(async () => {
   // a slow identity provider, so there is a window between the hello and the join
   jwks = http.createServer((q, r) => setTimeout(() => r.end(JSON.stringify({ keys: [{ ...kp.publicKey.export({ format: 'jwk' }), kid: 'k1' }] })), 800));
   await new Promise(r => jwks.listen(0, '127.0.0.1', r));
-  data = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-life-')); proc = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ADMIN_PASSWORD: PW, LOG_LEVEL: 'error', VR_BOT_PROTECTION: 'off', AUTH_JWKS_URL: `http://127.0.0.1:${jwks.address().port}/` }, stdio: 'ignore' });
+  data = fs.mkdtempSync(path.join(os.tmpdir(), 'vr-life-')); proc = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT), DATA_DIR: data, ADMIN_PASSWORD: PW, LOG_LEVEL: 'error', VR_BOT_PROTECTION: 'off', AUTH_AUDIENCE: 'vr-test', AUTH_JWKS_URL: `http://127.0.0.1:${jwks.address().port}/` }, stdio: 'ignore' });
   for (let i = 0; i < 80; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/api/health`)).ok) break; } catch { /* starting */ } await sleep(150); }
 }, 20000);
 afterAll(async () => { await new Promise(r => { proc.once('exit', r); proc.kill(); setTimeout(r, 12000); }); jwks.close(); fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 }); });
@@ -32,7 +32,7 @@ const join = token => new Promise(res => { const seen = []; const ws = open(toke
 describe('connection lifecycle', () => {
   it('does not add a player who disconnected while their sign-in was being checked', async () => {
     const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
-    const body = b64({ alg: 'RS256', kid: 'k1' }) + '.' + b64({ sub: 'u1', name: 'ghosty', exp: Math.floor(Date.now() / 1000) + 600 });
+    const body = b64({ alg: 'RS256', kid: 'k1' }) + '.' + b64({ sub: 'u1', name: 'ghosty', aud: 'vr-test', exp: Math.floor(Date.now() / 1000) + 600 });
     const ws = open(body + '.' + crypto.sign('RSA-SHA256', Buffer.from(body), kp.privateKey).toString('base64url'));
     await sleep(300); ws.close(); await sleep(1500);
     expect((await players()).map(p => p.name)).not.toContain('ghosty');

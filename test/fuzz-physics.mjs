@@ -17,7 +17,7 @@ if (isMainThread) {
   }, 500);
 } else {
   const { counter, info } = workerData, enc = new TextEncoder();
-  const fc = (await import('fast-check')).default;
+  const fc = await import('fast-check');
   fc.assert(fc.property(fc.double({ min: -60, max: 60, noNaN: true }), fc.double({ min: -60, max: 60, noNaN: true }), fc.double({ min: -60, max: 60, noNaN: true }), fc.double({ min: 0.004, max: 0.06, noNaN: true }), fc.integer({ min: 0, max: 200 }), (vx, vy, vz, dt, seed) => {
     const b = { x: seed * 0.37 % 40 + 0.5, y: 11.001, z: seed * 0.51 % 40 + 0.5, vx, vy, vz, w: 0.6, h: 1.8, onGround: false };
     let g = 0; while (overlaps(sparse, b) && g++ < 40) b.y += 1;

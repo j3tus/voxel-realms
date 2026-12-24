@@ -27,7 +27,7 @@ export function genBounties(rng = Math.random, count = 3) {
   while (out.length < count && pool.length) {
     const id = pool.splice(rng() * pool.length | 0, 1)[0], base = BASE[id];
     const qty = Math.max(3, Math.round((40 / Math.max(1, base)) * (.4 + rng() * .6)));
-    out.push({ id, qty: Math.min(48, qty), reward: Math.round(base * qty * 1.8 + 10), taken: false, uid: Math.random().toString(36).slice(2, 8) });
+    out.push({ id, qty: Math.min(48, qty), reward: Math.round(base * qty * 1.8 + 10), taken: false, uid: Array.from(globalThis.crypto.getRandomValues(new Uint8Array(4)), x => x.toString(16).padStart(2, '0')).join('') });
   }
   return out;
 }

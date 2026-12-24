@@ -65,7 +65,7 @@ export function msgpackDecode(u8) {
   // decoded before anyone has authenticated, so a header must never make us allocate more than the frame can actually hold (every item is at least one byte), nor nest without end
   let depth = 0; const open = n => { if (n > u8.length - o || ++depth > MAX_DEPTH) throw new Error('bad msgpack container'); };
   const arr = n => { open(n); const a = new Array(n); for (let i = 0; i < n; i++) a[i] = get(); depth--; return a; };
-  const map = n => { open(n * 2); const m = {}; for (let i = 0; i < n; i++) { const k = get(); if (k === '__proto__') throw new Error('bad msgpack key'); m[k] = get(); } depth--; return m; };
+  const map = n => { open(n * 2); const m = []; for (let i = 0; i < n; i++) { const k = get(); if (k === '__proto__') throw new Error('bad msgpack key'); m.push([k, get()]); } depth--; return Object.fromEntries(m); };
   function get() {
     const t = u8[o++];
     if (t < 0x80) return t; if (t >= 0xe0) return t - 256; if (t >= 0xa0 && t < 0xc0) return str(t & 31); if (t >= 0x90 && t < 0xa0) return arr(t & 15); if (t >= 0x80 && t < 0x90) return map(t & 15);

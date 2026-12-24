@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { moveBody, overlaps } from '../shared/physics.js';
 
 const mk = (x, y, z, vx = 0, vy = 0, vz = 0) => ({ x, y, z, vx, vy, vz, w: 0.6, h: 1.8, onGround: false });

@@ -6,7 +6,7 @@ const BASE=process.argv[2]||'http://localhost:8090', TOKEN=process.argv[3]||'tes
 let fails=0; const ok=(n,c,x='')=>{console.log(c?'PASS':'FAIL',n,x); if(!c)fails++;};
 const api=(m,p,b,tok=TOKEN)=>fetch(BASE+'/api/admin'+p,{method:m,headers:{Authorization:'Bearer '+tok,...(b?{'Content-Type':'application/json'}:{})},body:b?JSON.stringify(b):undefined});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function client(world='main',hello={}){ return new Promise((res,rej)=>{ const ws=new WS(BASE.replace('http','ws')+'/ws/'+world); const c={ws,msgs:[],closed:null}; ws.on('open',()=>ws.send(JSON.stringify({t:'hello',name:'Bot',uid:'bot-'+Math.random().toString(36).slice(2,8),...hello}))); ws.on('message',(d,bin)=>{ if(bin) return; const m=JSON.parse(d); c.msgs.push(m); if(m.t==='init') res(c); if(m.t==='kick') c.kick=m.reason; }); ws.on('close',(code)=>{ c.closed=code; res(c); }); ws.on('error',()=>{}); setTimeout(()=>res(c),4000); }); }
+function client(world='main',hello={}){ return new Promise((res,rej)=>{ const ws=new WS(BASE.replace('http','ws')+'/ws/'+world); const c={ws,msgs:[],closed:null}; ws.on('open',()=>ws.send(JSON.stringify({t:'hello',name:'Bot',uid:'bot-'+require('crypto').randomUUID().slice(0,8),...hello}))); ws.on('message',(d,bin)=>{ if(bin) return; const m=JSON.parse(d); c.msgs.push(m); if(m.t==='init') res(c); if(m.t==='kick') c.kick=m.reason; }); ws.on('close',(code)=>{ c.closed=code; res(c); }); ws.on('error',()=>{}); setTimeout(()=>res(c),4000); }); }
 (async()=>{
  // ----- headers -----
  const r0=await fetch(BASE+'/'); const h=Object.fromEntries(r0.headers);
