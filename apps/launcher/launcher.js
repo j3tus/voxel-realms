@@ -62,10 +62,9 @@ function card(s) {
 function rename(s) { const n = prompt('Server name', s.name || ''); if (n !== null) { s.name = n.trim().slice(0, 40); save(); render(); } }
 
 /* ---------------- play ---------------- */
-async function play(s) {
-  s.last = Date.now(); save(); set.last = s.url; LS.set('vr_last', s.url); let frag = '';
-  const hs = await session(); if (hs && info.get(s.url)?.i?.auth?.hosted?.url === cfg.hosted?.url) frag = '#vr=' + btoa(JSON.stringify({ u: cfg.hosted.url, a: hs.access, r: hs.refresh, e: hs.exp })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); // handed over in the fragment: never sent to any server
-  location.href = s.url + '/?app=1' + frag;
+function play(s) {
+  s.last = Date.now(); save(); set.last = s.url; LS.set('vr_last', s.url);
+  location.href = s.url + '/?app=1'; // never carry account tokens to a game server: anyone can run one, and whatever it says about itself cannot be trusted
 }
 
 /* ---------------- add server ---------------- */
@@ -99,7 +98,7 @@ async function session() { const s = LS.get('vr_hosted', null); if (!s || !cfg.h
 async function renderAccount() {
   const box = $('acct'); box.textContent = '';
   if (!cfg.hosted?.url || !cfg.hosted?.anonKey) { box.append(h('p', {}, 'Hosted Voxel Realms accounts are not set up in this build.'), h('p', { class: 'sub' }, 'You still sign in on each server: join one and the game asks you to create or use an account there. Server owners can also connect their own identity provider.')); return; }
-  const s = await session(); if (s) { box.append(h('dl', { class: 'kv' }, h('dt', {}, 'Signed in as'), h('dd', {}, s.name || s.email), h('dt', {}, 'Email'), h('dd', {}, s.email || '')), h('p', { class: 'sub' }, 'Servers that accept Voxel Realms accounts sign you in automatically when you press Play.'), h('button', { class: 'ghost', onclick: () => { LS.set('vr_hosted', null); renderAccount(); toast('Signed out'); } }, 'Sign out')); return; }
+  const s = await session(); if (s) { box.append(h('dl', { class: 'kv' }, h('dt', {}, 'Signed in as'), h('dd', {}, s.name || s.email), h('dt', {}, 'Email'), h('dd', {}, s.email || '')), h('p', { class: 'sub' }, 'Your account stays in this app. Game servers never receive your sign-in from it.'), h('button', { class: 'ghost', onclick: () => { LS.set('vr_hosted', null); renderAccount(); toast('Signed out'); } }, 'Sign out')); return; }
   let mode = 'in'; const err = h('p', { class: 'err', role: 'alert' }), email = h('input', { type: 'email', autocomplete: 'email', required: true }), pw = h('input', { type: 'password', autocomplete: 'current-password', required: true, minlength: 8 }), nm = h('input', { type: 'text', maxlength: 16, autocomplete: 'username' });
   const nmRow = h('label', { hidden: true }, 'Player name', nm), go = h('button', { class: 'primary', type: 'submit' }, 'Sign in');
   const tab = (m, t) => h('button', { type: 'button', class: m === mode ? 'on' : '', onclick: e => { mode = m; [...e.target.parentNode.children].forEach(x => x.classList.toggle('on', x === e.target)); nmRow.hidden = m === 'in'; go.textContent = m === 'in' ? 'Sign in' : 'Create account'; pw.autocomplete = m === 'in' ? 'current-password' : 'new-password'; err.textContent = ''; } }, t);
