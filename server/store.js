@@ -92,7 +92,8 @@ export function backupWorld(id, data) {
   return path.basename(file);
 }
 export function listBackups(id) {
-  const pre = safeId(id) + '-'; return fs.readdirSync(BACKUP_DIR).filter(f => f.startsWith(pre) && f.endsWith('.json'))
+  const own = new RegExp('^' + safeId(id) + '-\\d{4}-\\d\\d-\\d\\dT\\d\\d-\\d\\d-\\d\\d-\\d{3}Z\\.json$'); // exactly this world's: "main" must not claim (and prune) "main-2"'s
+  return fs.readdirSync(BACKUP_DIR).filter(f => own.test(f))
     .map(f => ({ file: f, size: fs.statSync(path.join(BACKUP_DIR, f)).size, at: fs.statSync(path.join(BACKUP_DIR, f)).mtimeMs })).sort((a, b) => b.at - a.at);
 }
 export function readBackup(file) { const f = path.basename(file); if (!/^[a-z0-9_-]+-[\w-]+\.json$/.test(f)) return null; try { return JSON.parse(fs.readFileSync(path.join(BACKUP_DIR, f), 'utf8')); } catch { return null; } }

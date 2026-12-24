@@ -93,6 +93,7 @@ const capacityJson = () => { const { canOpen, ...c } = capacity(); return c; };
 function compact(w) { if (!w.journal) return; w.journal.flush(); saveEditsSnapshot(w.meta.id, w.ce); w.journal.truncate(); }
 /** Cheap periodic save: only the small meta file + journal flush. Full snapshots happen on compaction/backup. */
 function persist(w, backup) {
+  if (w.meta.ephemeral) return null; // temporary games live in memory only: never leave files or backups behind
   saveMeta(w.meta.id, w.snapshotMeta()); w.dirty = false; w.journal?.flush();
   if (w.journal && w.journal.lines > 100000) compact(w);
   if (backup) { compact(w); return backupWorld(w.meta.id, { ...w.snapshotMeta(), ce: ceToCompact(w.ce) }); }
@@ -420,7 +421,7 @@ app.post('/api/admin/worlds/:id/command', admin, async (req, reply) => {
   return { output: w.command(null, cmd.startsWith('/') ? cmd : '/' + cmd) || 'ok' };
 });
 app.post('/api/admin/worlds/:id/save', admin, async (req, reply) => { const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' }); persist(w); return { ok: true }; });
-app.post('/api/admin/worlds/:id/backup', admin, async (req, reply) => { const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' }); return { file: persist(w, true) }; });
+app.post('/api/admin/worlds/:id/backup', admin, async (req, reply) => { const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' }); if (w.meta.ephemeral) return reply.code(400).send({ error: 'Temporary games are not backed up' }); return { file: persist(w, true) }; });
 app.get('/api/admin/worlds/:id/backups', admin, async (req) => listBackups(req.params.id));
 app.post('/api/admin/worlds/:id/restore', admin, async (req, reply) => {
   const w = worlds.get(safeId(req.params.id)); if (!w) return reply.code(404).send({ error: 'No such world' });
