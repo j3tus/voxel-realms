@@ -3,6 +3,7 @@
 //   worlds/<id>.edits.json  compact per-chunk snapshot of block edits   (rewritten only on compaction)
 //   worlds/<id>.log         "x y z id" journal of edits since the snapshot (append-only, O(1) per edit)
 import fs from 'node:fs';
+import { readDataFile } from './datafile.js';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,6 @@ for (const d of [DATA_DIR, WORLD_DIR, BACKUP_DIR]) fs.mkdirSync(d, { recursive: 
 
 export const safeId = s => String(s || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 24);
 function atomicWrite(file, text) { const tmp = file + '.' + process.pid + '.tmp'; fs.writeFileSync(tmp, text); fs.renameSync(tmp, file); }
-const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const wp = (id, ext) => path.join(WORLD_DIR, safeId(id) + ext);
 
 export function hashToken(token, salt = crypto.randomBytes(16).toString('hex')) {
@@ -37,7 +37,7 @@ const DEFAULT_CONFIG = () => ({
 
 /** Loads config. Returns { config, newToken } - newToken is set only when an admin password was generated on this run. */
 export function loadConfig() {
-  let config; try { config = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')); } catch { config = DEFAULT_CONFIG(); }
+  let config = readDataFile(CONFIG_FILE) || DEFAULT_CONFIG();
   const hadGuard = !!config.botGuard; config = { ...DEFAULT_CONFIG(), ...config }; let newToken = null;
   config.botGuard = { mode: 'enforce', bits: 16, ...config.botGuard }; if (!config.botGuard.secret) config.botGuard.secret = crypto.randomBytes(24).toString('hex');
   config.auth = { registration: true, ...(config.auth || {}) }; delete config.auth.mode; // older configs had an 'open' (guest) mode: it no longer exists
@@ -60,10 +60,10 @@ export function compactToCe(list) { const ce = new Map(); for (const [cx, cz, ar
 
 /** Returns null or { meta, wallets, eco, time, weather, ce, journalLines, migrated } */
 export function loadWorld(id) {
-  const meta = readJson(wp(id, '.meta.json')), legacy = readJson(wp(id, '.json'));
+  const meta = readDataFile(wp(id, '.meta.json')), legacy = readDataFile(wp(id, '.json'));
   if (!meta && !legacy) return null;
   const base = meta || { meta: legacy.meta, wallets: legacy.wallets, eco: legacy.eco, time: legacy.time, weather: legacy.weather };
-  let ce = new Map(); const snap = readJson(wp(id, '.edits.json'));
+  let ce = new Map(); const snap = readDataFile(wp(id, '.edits.json'));
   if (snap) ce = compactToCe(snap); else if (legacy?.edits) for (const [key, v] of legacy.edits) { const [x, y, z] = key.split(',').map(Number); addEdit(ce, x, y, z, v); }
   let lines = 0;
   try { for (const line of fs.readFileSync(wp(id, '.log'), 'utf8').split('\n')) { if (!line) continue; const [x, y, z, v] = line.split(' ').map(Number); if ([x, y, z, v].every(Number.isFinite)) { addEdit(ce, x, y, z, v); lines++; } } } catch { /* no journal */ }
