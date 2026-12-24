@@ -29,7 +29,7 @@ const hitRate = (d, wi, o, n = 400) => { const t = duel(d); vi.spyOn(Math, 'rand
 describe('weapon accuracy', () => {
   it('aiming down sights is clearly more accurate than hip-fire for every gun', () => {
     for (const wi of [0, 1, 3]) { const hip = hitRate(35, wi, { ads: false }), ads = hitRate(35, wi, { ads: true }); expect(ads, WEAPONS[wi].name).toBeGreaterThan(hip + .1); }
-  });
+  }, 30000); // thousands of simulated shots: slow on small machines
   it('the sniper is a precision weapon: near-perfect when scoped, unreliable from the hip', () => {
     expect(hitRate(60, 3, { ads: true })).toBeGreaterThan(.95); expect(hitRate(60, 3, { ads: false })).toBeLessThan(.5);
   });

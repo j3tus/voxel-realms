@@ -1,0 +1,21 @@
+# Easiest way to host: no build and no git needed. Save this file, then run:
+#   docker compose -f docker-compose.image.yml up -d
+#   docker compose -f docker-compose.image.yml logs      (shows the admin password generated on first start)
+# Play: http://localhost:8080   Admin (this computer only): http://localhost:8185/admin/
+# Update: docker compose -f docker-compose.image.yml pull && docker compose -f docker-compose.image.yml up -d
+services:
+  voxel-realms:
+    image: ghcr.io/j3tus/voxel-realms:latest
+    container_name: voxel-realms
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:8185:8185"
+    environment:
+      ADMIN_PORT: "8185"
+      ADMIN_HOST: "0.0.0.0" # inside the container only; published on 127.0.0.1 above
+    volumes:
+      - voxel-realms-data:/data
+volumes:
+  voxel-realms-data:
+    name: voxel-realms-data

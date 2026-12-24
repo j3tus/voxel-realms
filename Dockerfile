@@ -16,7 +16,7 @@ COPY --from=build --chown=node:node /app/dist ./dist
 COPY --chown=node:node server ./server
 COPY --chown=node:node shared ./shared
 COPY --chown=node:node site ./site
-COPY --chown=node:node package.json ./
+COPY --chown=node:node package.json LICENSE DISCLAIMER.md THIRD_PARTY_NOTICES.md ./
 USER node
 VOLUME /data
 EXPOSE 8080

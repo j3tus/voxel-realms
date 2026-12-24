@@ -1,0 +1,35 @@
+# Every push to main that changes the game is tested, given the next version number and published: GitHub Release with apps, plus Docker images.
+# The version bump is committed only on the tag, so main can stay protected. To release a minor or major version, raise it in your pull request
+# (node scripts/version.mjs set 1.3.0). Put [skip release] in the commit message to publish nothing.
+name: release
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'LICENSE', '.github/ISSUE_TEMPLATE/**', '.github/dependabot.yml', '.github/CODEOWNERS']
+  workflow_dispatch:
+permissions: { contents: write, actions: write }
+concurrency: { group: release, cancel-in-progress: false }
+jobs:
+  release:
+    if: "github.ref == 'refs/heads/main' && !contains(github.event.head_commit.message, '[skip release]')"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: node scripts/version.mjs check
+      - run: npx vitest run
+      - name: Tag the next version and start the builds
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          V=$(node scripts/next-version.mjs)
+          node scripts/version.mjs set "$V"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git diff --quiet || git commit -am "release: v$V"
+          git tag "v$V" && git push origin "v$V"
+          # tags pushed by a workflow do not start other workflows by themselves, so start them here
+          gh workflow run apps.yml --ref "v$V"
+          gh workflow run docker.yml --ref "v$V"

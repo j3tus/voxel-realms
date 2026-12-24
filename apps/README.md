@@ -1,5 +1,7 @@
 # Voxel Realms apps
 
+No server is preset: use **Singleplayer**, or **Add server** with the address of one you or a friend host.
+
 Native shells around the game. Each app opens the bundled **server picker** (`launcher/`), then navigates its window to the chosen server, so the
 game itself is always that server's own current web client (no app update needed when the game changes). Servers are remembered; the first run is
 seeded from `launcher/config.json` (edit it to ship your own default server).
@@ -12,7 +14,7 @@ seeded from `launcher/config.json` (edit it to ship your own default server).
 Everything builds in CI: Actions -> *apps* -> Run workflow (installers for the three desktop systems + an Android APK as artifacts).
 Desktop: no menu bar (macOS keeps the standard app menu); shortcuts Ctrl/Cmd+Shift+S = switch server, Ctrl/Cmd+R = reload, F11 = fullscreen. The app auto-updates (see "Auto-update" below). The mobile app is locked to landscape and the game's touch controls take over; the page gets `?app=1` so it can tell it is running inside an app.
 
-Status: written and reviewed, **not yet built or run on a device** (the Pi that hosts the game cannot build either). The first CI run is the real test; expect small fixes.
+Status: built by CI for every release. Not tested on every platform, and not code signed, so systems may warn before the first run.
 Not done yet: code signing / notarisation, store listings, app icons for Android/iOS (default Capacitor art; `desktop/icon.png` is the source icon).
 
 ## Releasing (GitHub)

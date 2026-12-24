@@ -14,6 +14,12 @@ client  (Vite + three.js)              server (Fastify + ws)               share
   apps/          desktop + Android       server/store.js  persistence          pow.js       proof-of-work handshake
 ```
 
+> **Educational project.** A Minecraft-like block game built for learning. **Not affiliated with or endorsed by Mojang or Microsoft**, and it contains none of their code or assets. Free for non-commercial use. See [Disclaimer](DISCLAIMER.md).
+
+**Get started:** [Download the app](https://github.com/j3tus/voxel-realms/releases/latest) · [Host your own server](docs/HOSTING.md) · [Get help](SUPPORT.md)
+
+There is no official public server: play singleplayer in the apps, or host one for you and your friends.
+
 - [Features](#features) · [Quick start](#quick-start) · [Playing](#playing) · [Hosting a server](#hosting-a-server) · [Security](#accounts-passwords-and-bot-protection)
 - [Desktop and Android apps](#desktop-and-android-apps) · [Admin panel](#admin-panel) · [Development](#development) · [Testing and load testing](#testing-and-load-testing) · [Releasing](#releasing) · [Architecture](#architecture)
 
@@ -27,7 +33,7 @@ client  (Vite + three.js)              server (Fastify + ws)               share
 | **FPS arenas** | 13 game modes on **floating sky islands** (see [Game modes](#game-modes)). Authoritative server combat: 100 HP, head / chest / arm / leg hit zones, range falloff, recoil and spread, aim down sights, per-weapon models and sounds, blood, bullet impacts and holes, kill-cams and corpses. |
 | **Bots** | Server-side AI players that fill empty games, plan routes around cover with A* pathfinding, hunt enemies, and play every objective mode. Three skill levels. |
 | **Multiplayer** | Authoritative server (20 Hz tick, interest-managed binary state frames), up to **500 players per world** (configurable), friends parties, lobby portals, in-game chat and operator commands. |
-| **Security** | Optional player **accounts**, optional join password, **bot protection** (proof-of-work handshake + behaviour checks) with a private developer bypass, rate limits, strict CSP, validated protocol. |
+| **Security** | Per-server player **accounts**, optional join password, **bot protection** (proof-of-work handshake + behaviour checks) with a private developer bypass, rate limits, strict CSP, validated protocol. |
 | **Hosting** | Docker one-liner (`./vr setup`), or plain Node. Worlds autosave, back up automatically, and survive restarts. Admin panel with live charts, live map, moderation and economy tools. |
 | **Everywhere** | Any modern browser, a native desktop app (Windows, macOS, Linux) that **auto-updates**, and an Android app. |
 | **No assets** | All textures, music, ambience and sound effects are synthesised at runtime. |
@@ -128,7 +134,7 @@ Environment variables (a `.env` file works with Docker):
 | `ADMIN_PORT`, `ADMIN_HOST` | off, `127.0.0.1` | serve the admin only on its own loopback port |
 | `MAX_WORLD_PLAYERS` | `500` | players allowed in one world |
 | `MAX_PER_IP`, `WS_RATE` | `4`, `30`/min | connections per IP and websocket connects per minute |
-| `AUTH_MODE`, `AUTH_REGISTRATION` | `open`, on | [accounts](#accounts-passwords-and-bot-protection) |
+| `AUTH_REGISTRATION` | on | set `0` to close sign-ups ([accounts](#accounts-passwords-and-bot-protection)) |
 | `VR_BOT_PROTECTION`, `VR_BOT_BYPASS_SECRET` | `enforce`, random | [bot protection](#accounts-passwords-and-bot-protection) |
 | `VR_CHUNK_WORKERS`, `VR_WASM` | `1`, on | terrain generation threads; `VR_WASM=0` forces the JS generator |
 | `VR_WT_PORT`, `VR_WT_CERT`, `VR_WT_KEY`, `VR_WT_HOST` | off | optional [WebTransport](#webtransport-optional-http3) listener (UDP port, certificate and key files, bind address) |
@@ -141,12 +147,12 @@ Tailscale Funnel, a Cloudflare quick tunnel (chosen in `./vr setup`), or forward
 
 ## Accounts, passwords and bot protection
 
-Three independent, optional layers. A public server can use none of them.
+Every multiplayer player signs in with an account; there are no guests. A join password and bot protection are optional extra layers.
 
 | Layer | Setting | What it does |
 |---|---|---|
 | **Join password** | `config.password` (admin panel) | One shared password to enter the server. |
-| **Accounts** | `AUTH_MODE=open` (default) or `accounts`; `AUTH_REGISTRATION=0` closes sign-ups; or `PATCH /api/admin/auth {mode, registration}` | `open`: anyone joins with any name, but registered names are reserved so nobody can impersonate a registered player. `accounts`: players must register or log in, and their identity (wallet, ops, bans) is bound to the account instead of a client-supplied id. Passwords are scrypt-hashed, sessions are random tokens stored only as hashes, logins are throttled. The game shows a login window when needed. |
+| **Accounts** (always on) | `AUTH_REGISTRATION=0` closes sign-ups; or `PATCH /api/admin/auth {registration}` | Players register or log in on your server (or through your identity provider); wallet, ops and bans are bound to the account. Passwords are scrypt-hashed, sessions are random tokens stored only as hashes, logins are throttled. |
 | **Bot protection** | `VR_BOT_PROTECTION=off\|log\|enforce`; or `PATCH /api/admin/botguard {mode, bits}` | Every connection gets a proof-of-work challenge (about 0.1 s in a browser; the game answers it automatically) and behaviour checks run after joining (chat spam, long movement without ever turning the camera, message floods). Scripted clients that skip the handshake are refused. `log` only records failures. |
 
 **Writing your own bot or tool?** The game socket is binary-only; `test/wsbin.cjs` is a drop-in `WebSocket` that lets a script keep writing plain objects while sending real binary frames (see `test/live-bots.mjs`). **Developer bypass.** Your own bots and load-test tools can skip bot protection by proving they know the server's private bypass secret: send `hello.bypass = HMAC-SHA256(secret, "vr-bypass:" + challenge.nonce)` (hex), where `challenge` is the `{t:'challenge'}` message the server sends first. The secret is random per server, printed once on first start, stored in `data/config.json` (mode 600) or set with `VR_BOT_BYPASS_SECRET`, and readable by the admin at `GET /api/admin/botguard/secret`; rotate it with `POST /api/admin/botguard/rotate`. It is deliberately **not** in the source code (a backdoor in a public repository is public), and because it is an HMAC of the challenge nonce the secret never crosses the wire and a captured hello cannot be replayed.
@@ -222,7 +228,9 @@ Reference numbers (one desktop PC): 900 bots across 24 worlds joined with no dro
 
 **Compatibility.** Client and server must speak the same protocol number. The launcher shows a Compatible / needs-updating badge per server and disables Play when they differ; a server also refuses a mismatched client with a message saying which side to update.
 
-**Cutting a release**
+**Releases are automatic.** Every push to `main` that changes more than documentation is tested and published as the next patch version, and desktop apps offer it as an update. For a minor or major version, run `node scripts/version.mjs set 1.3.0` in your pull request. Add `[skip release]` to the commit message to publish nothing.
+
+**Cutting a beta by hand**
 1. One-time: add the repo secret `TAURI_SIGNING_PRIVATE_KEY` (`npx tauri signer generate`; public key in `tauri.conf.json`). Keep a backup: lose it and installed apps can never auto-update.
 2. `node scripts/version.mjs set 1.3.0-beta.1`, commit, merge, then `git tag v1.3.0-beta.1 && git push --tags`.
 3. CI builds Windows / macOS / Linux installers (Windows beta: NSIS only) and the APK, signs them, attaches them with stable names, builds and pushes multi-arch Docker images, and (stable only) publishes `latest.json` for the updater.
@@ -235,3 +243,6 @@ Reference numbers (one desktop PC): 900 bots across 24 worlds joined with no dro
 - **Combat**: the client sends intent only; the server resolves ray casts against hit zones, applies spread, bloom, falloff and ammo, and sends back hit markers, blood positions and kill info. Bots use the same code path as players.
 
 Roadmap and history: see the in-game **What's new** and the [GitHub releases](https://github.com/j3tus/voxel-realms/releases).
+
+## Legal
+[Licence](LICENSE) (PolyForm Noncommercial 1.0.0) · [Disclaimer](DISCLAIMER.md) · [Terms](TERMS.md) · [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [Code of conduct](CODE_OF_CONDUCT.md) · [Contributing](CONTRIBUTING.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

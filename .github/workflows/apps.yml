@@ -101,6 +101,8 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 21 }
+      - name: Bundle the game client for offline singleplayer
+        run: npm ci && npm run build && rm -rf apps/launcher/game && cp -r dist apps/launcher/game
       - run: npm install
         working-directory: apps/mobile
       - run: npx cap sync android

@@ -1,0 +1,7 @@
+name: Help hosting a server
+description: Installing, running or connecting to your own server
+labels: [question]
+body:
+  - { type: textarea, id: problem, attributes: { label: What are you stuck on }, validations: { required: true } }
+  - { type: input, id: system, attributes: { label: "Operating system and install method (./vr, Docker image, Node)" }, validations: { required: true } }
+  - { type: textarea, id: logs, attributes: { label: Output of ./vr status and ./vr logs, description: Remove passwords, tokens and public IP addresses first, render: text } }

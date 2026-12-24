@@ -11,5 +11,8 @@
     "nuxt": "^4.6.3",
     "vue": "latest",
     "vue-router": "latest"
+  },
+  "overrides": {
+    "tar": "^8.2.0"
   }
 }

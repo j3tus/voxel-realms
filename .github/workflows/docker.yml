@@ -6,6 +6,7 @@
 # Stable and beta images read and write the same data volume; the server backs it up whenever the release number changes.
 name: docker
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     tags: ['v*']
