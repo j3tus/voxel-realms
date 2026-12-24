@@ -77,6 +77,8 @@ cmd_setup() {
   setenv ADMIN_PASSWORD "$PW"; setenv VR_GAME_PORT "$GP"; setenv VR_ADMIN_PORT "$AP"; setenv VR_DATA "$DATA"; setenv VR_UID "$(id -u)"; setenv VR_GID "$(id -g)"; setenv VR_MEM "$MEM"; setenv VR_CPUS "$CPUS"
   setenv VR_ADMIN_MODE "$([ "$ADM" = 2 ] && echo tailscale || echo local)"; setenv VR_PUBLIC "$([ "$PUB" = 2 ] && echo tailscale || [ "$PUB" = 3 ] && echo cloudflare || echo none)"
   [ "$PUB" = 3 ] && setenv COMPOSE_PROFILES tunnel || unsetenv COMPOSE_PROFILES
+  # behind a funnel or tunnel every player arrives from a Docker address: trust it to say who they really are, or they all share one IP (limits, login throttle, IP bans)
+  [ "$PUB" = 1 ] && unsetenv VR_TRUST_PROXY || setenv VR_TRUST_PROXY 172.16.0.0/12
   dc build 2>&1 | tail -n 2; dc up -d --remove-orphans 2>&1 | tail -n 3
   wait_healthy || { dc logs --tail 30 "$NAME"; die "the server did not become healthy (logs above)"; }
   ok "Game server is up"

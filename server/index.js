@@ -40,7 +40,7 @@ const logs = []; const adminSockets = new Set();
 function log(level, msg) { const e = { at: Date.now(), level, msg }; logs.push(e); if (logs.length > 500) logs.shift(); app.log[level === 'chat' ? 'info' : level]?.(msg); pushAdmin({ t: 'log', ...e }); }
 function pushAdmin(obj) { const s = JSON.stringify(obj); for (const ws of adminSockets) if (ws.readyState === 1 && ws.authed) ws.send(s); }
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: ['127.0.0.1', '::1'], bodyLimit: 64 * 1024 });
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, trustProxy: ['127.0.0.1', '::1', ...String(process.env.TRUST_PROXY || '').split(',').map(s => s.trim()).filter(Boolean)], bodyLimit: 64 * 1024 });
 
 /* Admin on its own loopback port. With ADMIN_PORT set, /admin/ and /api/admin/ answer ONLY on that port (bound to ADMIN_HOST, default 127.0.0.1, reached over the tailnet with `tailscale serve`),
  * and the public game port answers 404 for them, so exposing the game through Funnel no longer exposes the admin. The admin port serves nothing but the admin and /shared (the map worker). */
